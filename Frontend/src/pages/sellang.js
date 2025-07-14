@@ -157,7 +157,7 @@ function LanguageSelection() {
     // themeContext?.toggleTheme();
   // };
   // const { theme } = themeContext;
-  console.log("LanguageSelection رندر شد");
+  console.log("LanguageSelection رندر شد",LanguageSelection);
 
   const { setLanguage } = themeContext || {};
   // اگر themeContext در دسترس نباشد، یک پیام لودینگ نمایش دهید

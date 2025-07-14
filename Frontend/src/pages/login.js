@@ -81,7 +81,15 @@ const Button = styled.button`
     background-color: ${(props) => props.theme.primaryHover};
   }
 `;
-
+// تعریف استایل کامپوننت برای دکمه‌ها
+// این استایل برای دکمه‌های ناوبری زیر فرم استفاده می‌شود
+// این استایل به دکمه‌ها ظاهری یکسان می‌دهد و فاصله بین آن‌ها را تنظیم می‌کند دقیقا مانند فورم دکمه لاگین
+const ButtonGroup = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  margin-top: 20px;
+`;
 // const LinkContainer = styled.div`
 //   margin-top: 25px;
 //   text-align: center;
@@ -144,11 +152,32 @@ function LoginPage() {
             />
           </FormGroup>
           <Button theme={theme} type="submit">{t('login')}</Button>
-          {/* موقتا کار نمیکند زیرا کاربر در صورت تایید صحت یوزر نیم و پسورد به پنل داشبرد انتقال پیدا میکند */}
-            <Button theme={theme} onClick={() => navigate('/forgetpass')}>{t('forget_password')}</Button>
-            <Button theme={theme} onClick={() => navigate('/signup')}>{t('signup')}</Button>
-            <Button theme={theme} onClick={() => navigate('/')}>{t('LanguageSelection')}</Button>
         </Form>
+                {/* Add navigation buttons below the form */}
+                {/* استفاده از استایلی که در کامپوننت های بالا تعریف کردیم */}
+        <ButtonGroup>
+          <Button
+            theme={theme}
+            type="button"
+            onClick={() => navigate('/signup')}
+          >
+            {t('sign_up_button')}
+          </Button>
+          <Button
+            theme={theme}
+            type="button"
+            onClick={() => navigate('/forgetpass')}
+          >
+            {t('forgot_password_button')}
+          </Button>
+          <Button
+            theme={theme}
+            type="button"
+            onClick={() => navigate('/')}
+          >
+            {t('back_button')}
+          </Button>
+        </ButtonGroup>
       </Card>
     </Container>
   );

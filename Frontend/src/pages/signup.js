@@ -93,7 +93,7 @@ function SignUpPage() {
 
     const handleSignUp = () => {
         // منطق ساخت اکانت جدید
-        console.log('اطلاعات ثبت نام:', { username, email, password });
+        console.log('اطلاعات ثبت نام:', SignUpPage );
         // پس از ثبت نام موفق، احتمالاً کاربر را به صفحه دیگری هدایت کنید
     };
 

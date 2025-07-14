@@ -102,5 +102,6 @@
     "select_language": "زبان مورد نظر خود را انتخاب کنید",
     "language_changed": "زبان با موفقیت تغییر یافت.",
     "language_english": "انگلیسی",  
-    "LanguageSelection":"بازگشت به انتخاب زبان"
+    "LanguageSelection":"بازگشت به انتخاب زبان",
+    "Back_to_dashboard": "بازگشت به داشبورد"
 }

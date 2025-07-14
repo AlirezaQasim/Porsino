@@ -76,5 +76,6 @@
     "completed_questions": "Completed Questions",
     "completed_chapters": "Completed Chapters",
     "upcoming_exams": "Upcoming Exams",
-    "LanguageSelection":"Back to Select Language"
+    "LanguageSelection":"Back to Select Language",
+    "Back_to_dashboard": "Back to Dashboard"
 }
