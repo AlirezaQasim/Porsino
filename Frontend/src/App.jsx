@@ -1,12 +1,12 @@
 // import React from 'react';//نیازی به استفاده نیست زیرا در themecotext.js استفاده شده است
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
-import LanguageSelection from './pages/sellang.js';
-import LoginPage from './pages/login.js';
-import { ThemeProvider } from './contexts/themecontext.js';
-import ForgotPasswordPage from './pages/forgetpass.js';
-import SignUpPage from './pages/signup.js';
-import DashboardPage from './pages/dashboard.js'; // مسیر پنل داشبورد 
-import UserProfilePage from './pages/userprofile.js';
+import LanguageSelection from './pages/sellang';
+import LoginPage from './pages/login.jsx';
+import { ThemeProvider } from './contexts/themecontext.jsx';
+import ForgotPasswordPage from './pages/forgetpass';
+import SignUpPage from './pages/signup';
+import DashboardPage from './pages/dashboard'; // مسیر پنل داشبورد 
+import UserProfilePage from './pages/userprofile';
 
 function App() {
   return (

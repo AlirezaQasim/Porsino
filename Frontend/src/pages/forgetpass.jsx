@@ -71,19 +71,6 @@ const Button = styled.button`
   }
 `;
 
-const LinkButton = styled.button`
-  border: none;
-  background: none;
-  color: ${(props) => props.theme.primary};
-  cursor: pointer;
-  font-size: 1rem;
-  margin-top: 12px;
-  padding: 0;
-
-  &:hover {
-    text-decoration: underline;
-  }
-`;
 
 function ForgotPasswordPage() {
     const navigate = useNavigate();
@@ -110,7 +97,7 @@ function ForgotPasswordPage() {
                     onChange={(e) => setEmail(e.target.value)}
                 />
                 <Button onClick={handleResetPassword}>{t('reset_password_button')}</Button>
-                <LinkButton onClick={() => navigate('/login')}>{t('back_to_login')}</LinkButton>
+                <Button onClick={() => navigate('/login')}>{t('back_to_login')}</Button>
             </Card>
         </Container>
     );
