@@ -1,226 +1,129 @@
-import React, { useState, useEffect } from "react";
-import "./main.css";
+import React, { useMemo, useState } from 'react';
+import { Link } from '../../lib/router';
+import { Code2, Folders, LayoutDashboard, Library, ShieldCheck } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 
-const Main = ({ selectedLanguage }) => {
-    const [projects, setProjects] = useState([]);
-    const [selectedProject, setSelectedProject] = useState(null);
-    const [loading, setLoading] = useState(true);
-
-    // Project structures based on language
-    const projectStructures = {
-        javascript: {
-            name: "JavaScript Project",
-            type: "Full Stack Web Development",
-            description:
-                "Modern JavaScript ecosystem with React, Node.js, and Express",
-            structure: [
-                {
-                    folder: "src",
-                    items: ["components", "pages", "services", "hooks", "utils"],
-                },
-                { folder: "public", items: ["index.html", "favicon.ico"] },
-                { folder: "config", items: ["webpack.config.js", ".env"] },
-                { folder: "tests", items: ["unit", "integration", "e2e"] },
-            ],
-            color: "#f7df1e",
-        },
-        python: {
-            name: "Python Project",
-            type: "Backend & Data Science",
-            description:
-                "Python framework with Django/Flask and data processing libraries",
-            structure: [
-                {
-                    folder: "app",
-                    items: ["models.py", "views.py", "urls.py", "serializers.py"],
-                },
-                { folder: "api", items: ["endpoints", "middleware", "auth"] },
-                { folder: "utils", items: ["helpers.py", "decorators.py"] },
-                { folder: "tests", items: ["test_models.py", "test_views.py"] },
-            ],
-            color: "#3776ab",
-        },
-        java: {
-            name: "Java Project",
-            type: "Enterprise Application",
-            description: "Spring Boot framework with microservices architecture",
-            structure: [
-                {
-                    folder: "src/main/java",
-                    items: ["controller", "service", "repository", "model"],
-                },
-                {
-                    folder: "src/main/resources",
-                    items: ["application.yml", "templates"],
-                },
-                { folder: "src/test", items: ["unit", "integration"] },
-                { folder: "config", items: ["pom.xml", "application.properties"] },
-            ],
-            color: "#007396",
-        },
-        csharp: {
-            name: "C# Project",
-            type: ".NET Application",
-            description: ".NET Core framework with ASP.NET and Entity Framework",
-            structure: [
-                { folder: "Controllers", items: ["ApiController.cs"] },
-                { folder: "Models", items: ["DbContext.cs", "Entities"] },
-                { folder: "Services", items: ["BusinessLogic", "DataService"] },
-                { folder: "Tests", items: ["UnitTests", "IntegrationTests"] },
-            ],
-            color: "#239120",
-        },
-        typescript: {
-            name: "TypeScript Project",
-            type: "Typed Full Stack",
-            description: "TypeScript with strict typing, React, and Node.js backend",
-            structure: [
-                {
-                    folder: "src",
-                    items: ["types", "components", "services", "controllers"],
-                },
-                { folder: "dist", items: ["compiled JavaScript files"] },
-                { folder: "tests", items: ["spec files"] },
-                { folder: "config", items: ["tsconfig.json", "jest.config.js"] },
-            ],
-            color: "#3178c6",
-        },
-        react: {
-            name: "React Project",
-            type: "Frontend UI Library",
-            description:
-                "React with component-based architecture and state management",
-            structure: [
-                { folder: "src/components", items: ["Common", "Layout", "Features"] },
-                { folder: "src/pages", items: ["Home", "About", "Projects"] },
-                { folder: "src/hooks", items: ["useCustom.js"] },
-                { folder: "src/state", items: ["Redux Store", "Contexts"] },
-            ],
-            color: "#61dafb",
-        },
-    };
-
-    useEffect(() => {
-        setLoading(true);
-        setTimeout(() => {
-            if (selectedLanguage && projectStructures[selectedLanguage]) {
-                setProjects([projectStructures[selectedLanguage]]);
-                setSelectedProject(projectStructures[selectedLanguage]);
-            }
-            setLoading(false);
-        }, 600);
-    }, [selectedLanguage]);
-
-    return (
-        <div className="main-container">
-            <div className="background-blur"></div>
-
-            <div className="main-content">
-                <div className="header-section">
-                    <h1 className="main-title">Project Explorer</h1>
-                    <p className="main-subtitle">
-                        Discover project structures and frameworks
-                    </p>
-                </div>
-
-                {loading ? (
-                    <div className="loading-spinner">
-                        <div className="spinner"></div>
-                        <p>Loading project structure...</p>
-                    </div>
-                ) : selectedProject ? (
-                    <div className="projects-grid">
-                        <div className="glass-card main-card">
-                            <div
-                                className="card-header"
-                                style={{ borderLeftColor: selectedProject.color }}
-                            >
-                                <h2 className="project-name">{selectedProject.name}</h2>
-                                <span
-                                    className="project-type-badge"
-                                    style={{ backgroundColor: selectedProject.color }}
-                                >
-                                    {selectedProject.type}
-                                </span>
-                            </div>
-
-                            <p className="project-description">
-                                {selectedProject.description}
-                            </p>
-
-                            <div className="structure-container">
-                                <h3 className="structure-title">Project Structure</h3>
-                                <div className="folder-tree">
-                                    {selectedProject.structure.map((item, idx) => (
-                                        <div key={idx} className="folder-item">
-                                            <div className="folder-header">
-                                                <span className="folder-icon">📁</span>
-                                                <span className="folder-name">{item.folder}</span>
-                                            </div>
-                                            <div className="folder-contents">
-                                                {item.items.map((subItem, subIdx) => (
-                                                    <div key={subIdx} className="sub-item">
-                                                        <span className="file-icon">📄</span>
-                                                        <span className="file-name">{subItem}</span>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-
-                            <div className="card-footer">
-                                <button className="glass-button">Explore Project</button>
-                                <button className="glass-button secondary">
-                                    View Documentation
-                                </button>
-                            </div>
-                        </div>
-
-                        <div className="info-sidebar">
-                            <div className="glass-card info-card">
-                                <h3>📊 Statistics</h3>
-                                <div className="stat-item">
-                                    <span>Folders</span>
-                                    <strong>{selectedProject.structure.length}</strong>
-                                </div>
-                                <div className="stat-item">
-                                    <span>Total Items</span>
-                                    <strong>
-                                        {selectedProject.structure.reduce(
-                                            (sum, item) => sum + item.items.length,
-                                            0,
-                                        )}
-                                    </strong>
-                                </div>
-                            </div>
-
-                            <div className="glass-card info-card">
-                                <h3>🚀 Features</h3>
-                                <ul className="features-list">
-                                    <li>✓ Modular Architecture</li>
-                                    <li>✓ Type-Safe Code</li>
-                                    <li>✓ Testing Framework</li>
-                                    <li>✓ Configuration Ready</li>
-                                </ul>
-                            </div>
-                        </div>
-                    </div>
-                ) : (
-                    <div className="empty-state">
-                        <div className="glass-card">
-                            <h2>🎯 Select a Language</h2>
-                            <p>
-                                Please select a programming language from the settings to view
-                                project structures and frameworks.
-                            </p>
-                        </div>
-                    </div>
-                )}
-            </div>
-        </div>
-    );
+const projectStructures = {
+  react: {
+    name: 'React Application',
+    type: 'Modern Frontend',
+    description: 'A component-first Vite React app with routing, reusable UI primitives, and glass surfaces.',
+    folders: [
+      ['src/components', 'Shared UI and layout pieces'],
+      ['src/pages', 'Route-level screens'],
+      ['src/context', 'Theme, language, and auth state'],
+      ['src/lib', 'Small utility helpers'],
+    ],
+  },
+  node: {
+    name: 'Node API',
+    type: 'Express Backend',
+    description: 'A service layer for authentication, routes, Prisma data access, and middleware.',
+    folders: [
+      ['Backend/controllers', 'Request handlers'],
+      ['Backend/routes', 'API route modules'],
+      ['Backend/middleware', 'Auth and request middleware'],
+      ['Backend/prisma', 'Schema and migrations'],
+    ],
+  },
 };
+
+function Main() {
+  const { t } = useTranslation();
+  const [selectedKey, setSelectedKey] = useState('react');
+  const selectedProject = useMemo(() => projectStructures[selectedKey], [selectedKey]);
+
+  return (
+    <main className="app-shell py-8">
+      <section className="page-grid">
+        <nav className="glass-panel mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg p-3">
+          <Link className="glass-button subtle !w-auto" to="/">
+            {t('select_language')}
+          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link className="glass-button !w-auto" to="/login">{t('submitLogin')}</Link>
+            <Link className="glass-button primary !w-auto" to="/signup">{t('submitSignup')}</Link>
+          </div>
+        </nav>
+
+        <header className="grid gap-6 py-8 lg:grid-cols-[1fr_360px] lg:items-end">
+          <div>
+            <p className="eyebrow">{t('main_eyebrow')}</p>
+            <h1 className="text-balance mt-3 text-5xl font-black leading-tight max-sm:text-4xl">{t('main_title')}</h1>
+            <p className="muted mt-4 max-w-2xl text-lg leading-8">{t('main_subtitle')}</p>
+          </div>
+          <div className="glass-panel rounded-lg p-4">
+            <div className="flex items-center gap-3">
+              <ShieldCheck className="text-[var(--primary)]" />
+              <div>
+                <strong>{t('modern_stack')}</strong>
+                <p className="muted text-sm">{t('modern_stack_text')}</p>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        <section className="grid gap-6 lg:grid-cols-[280px_1fr]">
+          <aside className="glass-panel rounded-lg p-4">
+            <p className="eyebrow">{t('project_types')}</p>
+            <div className="mt-4 grid gap-2">
+              {Object.entries(projectStructures).map(([key, project]) => (
+                <button
+                  className={`glass-button justify-start ${selectedKey === key ? 'primary' : ''}`}
+                  key={key}
+                  onClick={() => setSelectedKey(key)}
+                  type="button"
+                >
+                  <Code2 size={18} />
+                  {project.name}
+                </button>
+              ))}
+            </div>
+          </aside>
+
+          <article className="glass-panel-strong rounded-lg p-6">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <p className="eyebrow">{selectedProject.type}</p>
+                <h2 className="mt-2 text-3xl font-extrabold">{selectedProject.name}</h2>
+                <p className="muted mt-3 max-w-2xl leading-7">{selectedProject.description}</p>
+              </div>
+              <Link className="glass-button primary !w-auto" to="/dashboard">
+                <LayoutDashboard size={18} />
+                {t('open_dashboard')}
+              </Link>
+            </div>
+
+            <div className="mt-8 grid gap-3 md:grid-cols-2">
+              {selectedProject.folders.map(([folder, detail]) => (
+                <div className="glass-panel rounded-lg p-4" key={folder}>
+                  <div className="flex items-center gap-3">
+                    <Folders className="text-[var(--accent)]" size={20} />
+                    <h3 className="font-bold">{folder}</h3>
+                  </div>
+                  <p className="muted mt-2 text-sm leading-6">{detail}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-8 grid gap-3 sm:grid-cols-3">
+              {[
+                [t('routes'), '7'],
+                [t('ui_surfaces'), '5'],
+                [t('glass_ready'), t('yes')],
+              ].map(([label, value]) => (
+                <div className="glass-panel rounded-lg p-4 text-center" key={label}>
+                  <Library className="mx-auto text-[var(--primary)]" size={22} />
+                  <strong className="mt-2 block text-2xl">{value}</strong>
+                  <span className="muted text-sm">{label}</span>
+                </div>
+              ))}
+            </div>
+          </article>
+        </section>
+      </section>
+    </main>
+  );
+}
 
 export default Main;
