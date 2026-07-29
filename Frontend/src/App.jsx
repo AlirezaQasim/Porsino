@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { AuthProvider } from './context/AuthContext';
-import Login from './pages/Login';
-import Signup from './pages/Signup';
+import Login from './pages/Auth/login';
+import Signup from './pages/Auth/signup';
 
 function AppContent() {
   const [screen, setScreen] = useState('login');
