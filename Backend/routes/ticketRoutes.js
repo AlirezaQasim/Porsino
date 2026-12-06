@@ -1,0 +1,28 @@
+const express = require('express');
+const ticketController = require('../controllers/ticketController');
+const { protect } = require('../middleware/authMiddleware');
+const { requirePermissions, requireAnyPermission } = require('../middleware/rbacMiddleware');
+const { validateBody } = require('../middleware/validateMiddleware');
+const { createTicketSchema, replyTicketSchema, ticketStatusSchema } = require('../validators/examValidators');
+
+const router = express.Router();
+
+router.use(protect);
+
+router.get('/', requireAnyPermission('tickets.view_own', 'tickets.view_all'), ticketController.getTickets);
+router.post('/', requirePermissions('tickets.create'), validateBody(createTicketSchema), ticketController.createTicket);
+router.post(
+  '/:id/reply',
+  requireAnyPermission('tickets.reply', 'tickets.view_own'),
+  validateBody(replyTicketSchema),
+  ticketController.replyTicket,
+);
+router.patch(
+  '/:id/status',
+  requirePermissions('tickets.resolve'),
+  validateBody(ticketStatusSchema),
+  ticketController.updateStatus,
+);
+router.get('/sessions/active', requirePermissions('sessions.monitor'), ticketController.getActiveSessions);
+
+module.exports = router;

@@ -1,129 +1,137 @@
-import React, { useMemo, useState } from 'react';
-import { Link } from '../../lib/router';
-import { Code2, Folders, LayoutDashboard, Library, ShieldCheck } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { BarChart3, BookOpenCheck, GraduationCap, Layers, ShieldCheck } from 'lucide-react';
+import { Link } from '../../lib/router';
+import { useAuth } from '../../context/AuthContext';
+import { useTheme } from '../../context/themecontext';
+import { apiRequest } from '../../services/api';
+import ThemeLangControls from '../../components/common/ThemeLangControls';
 
-const projectStructures = {
-  react: {
-    name: 'React Application',
-    type: 'Modern Frontend',
-    description: 'A component-first Vite React app with routing, reusable UI primitives, and glass surfaces.',
-    folders: [
-      ['src/components', 'Shared UI and layout pieces'],
-      ['src/pages', 'Route-level screens'],
-      ['src/context', 'Theme, language, and auth state'],
-      ['src/lib', 'Small utility helpers'],
-    ],
-  },
-  node: {
-    name: 'Node API',
-    type: 'Express Backend',
-    description: 'A service layer for authentication, routes, Prisma data access, and middleware.',
-    folders: [
-      ['Backend/controllers', 'Request handlers'],
-      ['Backend/routes', 'API route modules'],
-      ['Backend/middleware', 'Auth and request middleware'],
-      ['Backend/prisma', 'Schema and migrations'],
-    ],
-  },
-};
-
-function Main() {
+export default function MainPage() {
   const { t } = useTranslation();
-  const [selectedKey, setSelectedKey] = useState('react');
-  const selectedProject = useMemo(() => projectStructures[selectedKey], [selectedKey]);
+  const { isLoggedIn } = useAuth();
+  const { isRtl } = useTheme();
+  const [fields, setFields] = useState([]);
+
+  useEffect(() => {
+    apiRequest('/api/exams/taxonomy')
+      .then((res) => setFields(res.fields || []))
+      .catch(() => setFields([]));
+  }, []);
+
+  const features = [
+    {
+      icon: Layers,
+      title: t('landing.feat_exam_title'),
+      desc: t('landing.feat_exam_desc'),
+    },
+    {
+      icon: BarChart3,
+      title: t('landing.feat_report_title'),
+      desc: t('landing.feat_report_desc'),
+    },
+    {
+      icon: ShieldCheck,
+      title: t('landing.feat_rbac_title'),
+      desc: t('landing.feat_rbac_desc'),
+    },
+  ];
 
   return (
-    <main className="app-shell py-8">
-      <section className="page-grid">
-        <nav className="glass-panel mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg p-3">
-          <Link className="glass-button subtle !w-auto" to="/">
-            {t('select_language')}
-          </Link>
-          <div className="flex flex-wrap gap-2">
-            <Link className="glass-button !w-auto" to="/login">{t('submitLogin')}</Link>
-            <Link className="glass-button primary !w-auto" to="/signup">{t('submitSignup')}</Link>
+    <div className="min-h-screen max-w-6xl mx-auto px-4 sm:px-6 py-5 space-y-8">
+      <header className="glass-panel px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3 flex-wrap">
+        <Link to="/main" className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-500 to-sky-500 flex items-center justify-center text-white shadow-md">
+            <GraduationCap className="w-5 h-5" />
           </div>
-        </nav>
-
-        <header className="grid gap-6 py-8 lg:grid-cols-[1fr_360px] lg:items-end">
           <div>
-            <p className="eyebrow">{t('main_eyebrow')}</p>
-            <h1 className="text-balance mt-3 text-5xl font-black leading-tight max-sm:text-4xl">{t('main_title')}</h1>
-            <p className="muted mt-4 max-w-2xl text-lg leading-8">{t('main_subtitle')}</p>
+            <div className="font-bold text-base">{t('app_name')}</div>
+            <div className="text-xs text-[var(--text-muted)] hidden sm:block">{t('app_tagline')}</div>
           </div>
-          <div className="glass-panel rounded-lg p-4">
-            <div className="flex items-center gap-3">
-              <ShieldCheck className="text-[var(--primary)]" />
-              <div>
-                <strong>{t('modern_stack')}</strong>
-                <p className="muted text-sm">{t('modern_stack_text')}</p>
-              </div>
-            </div>
-          </div>
-        </header>
+        </Link>
 
-        <section className="grid gap-6 lg:grid-cols-[280px_1fr]">
-          <aside className="glass-panel rounded-lg p-4">
-            <p className="eyebrow">{t('project_types')}</p>
-            <div className="mt-4 grid gap-2">
-              {Object.entries(projectStructures).map(([key, project]) => (
-                <button
-                  className={`glass-button justify-start ${selectedKey === key ? 'primary' : ''}`}
-                  key={key}
-                  onClick={() => setSelectedKey(key)}
-                  type="button"
-                >
-                  <Code2 size={18} />
-                  {project.name}
-                </button>
-              ))}
-            </div>
-          </aside>
-
-          <article className="glass-panel-strong rounded-lg p-6">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div>
-                <p className="eyebrow">{selectedProject.type}</p>
-                <h2 className="mt-2 text-3xl font-extrabold">{selectedProject.name}</h2>
-                <p className="muted mt-3 max-w-2xl leading-7">{selectedProject.description}</p>
-              </div>
-              <Link className="glass-button primary !w-auto" to="/dashboard">
-                <LayoutDashboard size={18} />
-                {t('open_dashboard')}
+        <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+          <ThemeLangControls />
+          {isLoggedIn ? (
+            <Link to="/dashboard" className="glass-button primary !py-2">
+              {t('get_started')}
+            </Link>
+          ) : (
+            <>
+              <Link to="/login" className="glass-button !py-2">
+                {t('login')}
               </Link>
-            </div>
+              <Link to="/signup" className="glass-button primary !py-2">
+                {t('signup')}
+              </Link>
+            </>
+          )}
+        </div>
+      </header>
 
-            <div className="mt-8 grid gap-3 md:grid-cols-2">
-              {selectedProject.folders.map(([folder, detail]) => (
-                <div className="glass-panel rounded-lg p-4" key={folder}>
-                  <div className="flex items-center gap-3">
-                    <Folders className="text-[var(--accent)]" size={20} />
-                    <h3 className="font-bold">{folder}</h3>
-                  </div>
-                  <p className="muted mt-2 text-sm leading-6">{detail}</p>
-                </div>
-              ))}
-            </div>
-
-            <div className="mt-8 grid gap-3 sm:grid-cols-3">
-              {[
-                [t('routes'), '7'],
-                [t('ui_surfaces'), '5'],
-                [t('glass_ready'), t('yes')],
-              ].map(([label, value]) => (
-                <div className="glass-panel rounded-lg p-4 text-center" key={label}>
-                  <Library className="mx-auto text-[var(--primary)]" size={22} />
-                  <strong className="mt-2 block text-2xl">{value}</strong>
-                  <span className="muted text-sm">{label}</span>
-                </div>
-              ))}
-            </div>
-          </article>
-        </section>
+      <section className="glass-panel-elevated p-6 sm:p-12 space-y-6 text-center">
+        <span className="glass-badge mx-auto">{t('landing.badge')}</span>
+        <h1 className="text-2xl sm:text-4xl lg:text-5xl font-extrabold leading-tight max-w-4xl mx-auto">
+          {t('landing.title')}
+        </h1>
+        <p className="text-sm sm:text-base text-[var(--text-muted)] max-w-2xl mx-auto leading-relaxed">
+          {t('landing.subtitle')}
+        </p>
+        <div className="flex items-center justify-center gap-3 flex-wrap pt-2">
+          <Link to={isLoggedIn ? '/exams' : '/login'} className="glass-button primary px-6 py-3">
+            {isLoggedIn ? t('landing.enter_exams') : t('landing.login_now')}
+          </Link>
+          {!isLoggedIn && (
+            <Link to="/signup" className="glass-button px-6 py-3">
+              {t('landing.create_account')}
+            </Link>
+          )}
+        </div>
       </section>
-    </main>
+
+      <section className="grid md:grid-cols-3 gap-4">
+        {features.map((feat) => {
+          const Icon = feat.icon;
+          return (
+            <div key={feat.title} className="glass-panel p-6 space-y-3">
+              <div className="w-11 h-11 rounded-xl bg-[var(--primary-soft)] text-[var(--primary)] flex items-center justify-center">
+                <Icon className="w-5 h-5" />
+              </div>
+              <h2 className="font-bold text-base sm:text-lg">{feat.title}</h2>
+              <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed">{feat.desc}</p>
+            </div>
+          );
+        })}
+      </section>
+
+      {fields.length > 0 && (
+        <section className="glass-panel p-6 space-y-4">
+          <div className="flex items-center gap-2 font-bold text-base sm:text-lg">
+            <BookOpenCheck className="w-5 h-5 text-[var(--primary)]" />
+            <span>{t('exam.select_field')}</span>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-4">
+            {fields.map((field) => (
+              <div key={field.id} className="glass-card-subtle p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-bold text-sm sm:text-base">{isRtl ? field.nameFa : field.nameEn}</h3>
+                  {field.code && <span className="glass-badge">#{field.code}</span>}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {field.subjects.map((subj) => (
+                    <span
+                      key={subj.id}
+                      className="text-xs px-2.5 py-1 rounded-lg bg-slate-500/10 border border-[var(--glass-border-strong)]"
+                    >
+                      {isRtl ? subj.nameFa : subj.nameEn} ({subj.questionCount})
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
   );
 }
-
-export default Main;

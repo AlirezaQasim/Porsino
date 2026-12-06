@@ -1,103 +1,149 @@
-import React, { useState } from 'react';
-import { Link, useNavigate } from '../../lib/router';
-import { Mail, LockKeyhole, UserRound, UserPlus } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Lock, Mail, User, UserCheck } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import { useTheme } from '../../context/themecontext';
+import { Link, useNavigate } from '../../lib/router';
+import ThemeLangControls from '../../components/common/ThemeLangControls';
 
-function Signup() {
-  const navigate = useNavigate();
+export default function SignupPage() {
   const { t } = useTranslation();
-  const [username, setUsername] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [message, setMessage] = useState('');
+  const { register, isLoggedIn } = useAuth();
+  const { currentLanguage } = useTheme();
+  const navigate = useNavigate();
+
+  const [form, setForm] = useState({
+    fullName: '',
+    username: '',
+    email: '',
+    password: '',
+    confirmPassword: '',
+  });
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
 
-  const handleSignup = async (event) => {
-    event.preventDefault();
+  useEffect(() => {
+    if (isLoggedIn) navigate('/dashboard');
+  }, [isLoggedIn, navigate]);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
     setError('');
-    setMessage('');
-    setLoading(true);
+    if (form.password !== form.confirmPassword) {
+      setError(t('auth.password_mismatch'));
+      return;
+    }
 
+    setBusy(true);
     try {
-      const response = await fetch('/api/users/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, email, password }),
+      await register({
+        fullName: form.fullName,
+        username: form.username,
+        email: form.email,
+        password: form.password,
+        preferredLang: currentLanguage,
       });
-
-      if (!response.ok) {
-        const fallback = t('registration_failed');
-        let errorMessage = fallback;
-        try {
-          const data = await response.json();
-          errorMessage = data.message || fallback;
-        } catch {
-          errorMessage = fallback;
-        }
-        throw new Error(errorMessage);
-      }
-
-      await response.json();
-      setMessage(t('registration_success'));
-      setUsername('');
-      setEmail('');
-      setPassword('');
-      setTimeout(() => navigate('/login'), 900);
+      navigate('/dashboard');
     } catch (err) {
       setError(err.message);
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
   };
 
   return (
-    <main className="auth-page app-shell">
-      <section className="auth-card glass-panel-strong">
-        <p className="eyebrow">Porsino</p>
-        <h1 className="mt-2 text-3xl font-black">{t('signupTitle')}</h1>
-        <p className="muted mt-2">{t('signup_subtitle')}</p>
+    <div className="min-h-screen flex flex-col items-center justify-center p-4 sm:p-6">
+      <div className="w-full max-w-md mb-4 flex items-center justify-between gap-2">
+        <Link to="/main" className="glass-button !py-1.5 !px-3 text-xs">
+          {t('back_home')}
+        </Link>
+        <ThemeLangControls compact />
+      </div>
 
-        {error && <div className="notice error mt-6">{error}</div>}
-        {message && <div className="notice success mt-6">{message}</div>}
+      <div className="glass-panel-elevated w-full max-w-md p-6 sm:p-8 space-y-6">
+        <div className="text-center space-y-1.5">
+          <h1 className="text-2xl font-extrabold">{t('auth.signup_title')}</h1>
+          <p className="text-xs sm:text-sm text-[var(--text-muted)]">{t('auth.signup_subtitle')}</p>
+        </div>
 
-        <form className="form-stack mt-6" onSubmit={handleSignup}>
-          <label className="field">
-            <span>{t('username')}</span>
-            <div className="relative">
-              <UserRound className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted-text)]" size={18} />
-              <input className="glass-input pl-10" value={username} onChange={(event) => setUsername(event.target.value)} required />
-            </div>
-          </label>
+        {error && (
+          <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-500 text-xs sm:text-sm">
+            {error}
+          </div>
+        )}
 
-          <label className="field">
-            <span>{t('email')}</span>
-            <div className="relative">
-              <Mail className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted-text)]" size={18} />
-              <input className="glass-input pl-10" type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@example.com" required />
-            </div>
-          </label>
+        <form onSubmit={handleSubmit} className="space-y-3.5">
+          <div className="relative">
+            <UserCheck className="w-4 h-4 absolute top-1/2 -translate-y-1/2 start-3.5 text-[var(--text-soft)]" />
+            <input
+              type="text"
+              className="glass-input !ps-10"
+              placeholder={t('auth.full_name')}
+              value={form.fullName}
+              onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+            />
+          </div>
+          <div className="relative">
+            <User className="w-4 h-4 absolute top-1/2 -translate-y-1/2 start-3.5 text-[var(--text-soft)]" />
+            <input
+              type="text"
+              dir="ltr"
+              className="glass-input !ps-10"
+              placeholder={t('auth.username')}
+              value={form.username}
+              onChange={(e) => setForm({ ...form, username: e.target.value })}
+              required
+            />
+          </div>
+          <div className="relative">
+            <Mail className="w-4 h-4 absolute top-1/2 -translate-y-1/2 start-3.5 text-[var(--text-soft)]" />
+            <input
+              type="email"
+              dir="ltr"
+              className="glass-input !ps-10"
+              placeholder="name@gmail.com"
+              value={form.email}
+              onChange={(e) => setForm({ ...form, email: e.target.value })}
+              required
+            />
+          </div>
+          <div className="relative">
+            <Lock className="w-4 h-4 absolute top-1/2 -translate-y-1/2 start-3.5 text-[var(--text-soft)]" />
+            <input
+              type="password"
+              className="glass-input !ps-10"
+              placeholder={`${t('auth.password')} (8+)`}
+              value={form.password}
+              onChange={(e) => setForm({ ...form, password: e.target.value })}
+              minLength={8}
+              required
+            />
+          </div>
+          <div className="relative">
+            <Lock className="w-4 h-4 absolute top-1/2 -translate-y-1/2 start-3.5 text-[var(--text-soft)]" />
+            <input
+              type="password"
+              className="glass-input !ps-10"
+              placeholder={t('auth.confirm_password')}
+              value={form.confirmPassword}
+              onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })}
+              minLength={8}
+              required
+            />
+          </div>
 
-          <label className="field">
-            <span>{t('password')}</span>
-            <div className="relative">
-              <LockKeyhole className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted-text)]" size={18} />
-              <input className="glass-input pl-10" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="********" required minLength={6} />
-            </div>
-          </label>
-
-          <button className="glass-button primary" type="submit" disabled={loading}>
-            <UserPlus size={18} />
-            {loading ? t('creating') : t('submitSignup')}
+          <button type="submit" disabled={busy} className="glass-button primary w-full py-3 mt-1">
+            {busy ? t('loading') : t('signup')}
           </button>
         </form>
 
-        <p className="muted mt-6 text-center text-sm">
-          {t('hasAccount')} <Link className="font-bold text-[var(--primary)]" to="/login">{t('submitLogin')}</Link>
-        </p>
-      </section>
-    </main>
+        <div className="text-center text-xs text-[var(--text-muted)]">
+          {t('auth.already_have_account')}{' '}
+          <Link to="/login" className="font-bold text-[var(--primary)] hover:underline">
+            {t('login')}
+          </Link>
+        </div>
+      </div>
+    </div>
   );
 }
-
-export default Signup;

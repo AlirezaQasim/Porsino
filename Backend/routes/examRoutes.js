@@ -1,0 +1,62 @@
+const express = require('express');
+const examController = require('../controllers/examController');
+const { protect } = require('../middleware/authMiddleware');
+const { requirePermissions, requireAnyPermission } = require('../middleware/rbacMiddleware');
+const { validateBody } = require('../middleware/validateMiddleware');
+const {
+  createOfficialExamSchema,
+  startCustomExamSchema,
+  saveAnswerSchema,
+  blurEventSchema,
+} = require('../validators/examValidators');
+
+const router = express.Router();
+
+// Public taxonomy listing for landing/builder preview
+router.get('/taxonomy', examController.getTaxonomy);
+
+router.use(protect);
+
+router.get(
+  '/official',
+  requireAnyPermission('exams.take', 'exams.create', 'exams.manage'),
+  examController.getOfficialExams,
+);
+router.post(
+  '/official',
+  requirePermissions('exams.create'),
+  validateBody(createOfficialExamSchema),
+  examController.createOfficialExam,
+);
+router.patch('/official/:id/publish', requirePermissions('exams.manage'), examController.togglePublishExam);
+router.post('/official/:id/start', requirePermissions('exams.take'), examController.startOfficialExam);
+
+router.post(
+  '/custom/start',
+  requirePermissions('exams.take'),
+  validateBody(startCustomExamSchema),
+  examController.startCustomExam,
+);
+
+router.get('/attempts/mine', requirePermissions('exams.results_own'), examController.getMyReportCards);
+router.get('/attempts/:attemptId', requireAnyPermission('exams.take', 'sessions.monitor'), examController.getAttempt);
+router.put(
+  '/attempts/:attemptId/answer',
+  requirePermissions('exams.take'),
+  validateBody(saveAnswerSchema),
+  examController.saveAnswer,
+);
+router.post(
+  '/attempts/:attemptId/blur',
+  requirePermissions('exams.take'),
+  validateBody(blurEventSchema),
+  examController.recordBlur,
+);
+router.post('/attempts/:attemptId/submit', requirePermissions('exams.take'), examController.submitAttempt);
+router.get(
+  '/attempts/:attemptId/report-card',
+  requireAnyPermission('exams.results_own', 'grading.view_queue', 'exams.manage'),
+  examController.getReportCard,
+);
+
+module.exports = router;

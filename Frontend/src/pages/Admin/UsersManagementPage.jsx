@@ -1,0 +1,191 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Save, Search } from 'lucide-react';
+import AppShell from '../../components/layout/AppShell';
+import { useAuth } from '../../context/AuthContext';
+import { useTheme } from '../../context/themecontext';
+import { apiRequest } from '../../services/api';
+
+export default function UsersManagementPage() {
+  const { t } = useTranslation();
+  const { hasPermission } = useAuth();
+  const { isRtl } = useTheme();
+
+  const [users, setUsers] = useState([]);
+  const [roles, setRoles] = useState([]);
+  const [search, setSearch] = useState('');
+  const [editingUser, setEditingUser] = useState(null);
+  const [selectedRoleIds, setSelectedRoleIds] = useState([]);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const canAssignRoles = hasPermission('users.roles_assign');
+  const canManageStatus = hasPermission('users.manage_status');
+
+  const loadUsers = useCallback(() => {
+    const params = new URLSearchParams();
+    if (search.trim()) params.set('search', search.trim());
+    apiRequest(`/api/rbac/users?${params.toString()}`)
+      .then((res) => setUsers(res.users || []))
+      .catch((err) => setError(err.message));
+  }, [search]);
+
+  useEffect(() => {
+    loadUsers();
+  }, [loadUsers]);
+
+  useEffect(() => {
+    if (canAssignRoles) {
+      apiRequest('/api/rbac/roles')
+        .then((res) => setRoles(res.roles || []))
+        .catch(() => {});
+    }
+  }, [canAssignRoles]);
+
+  const handleStatusChange = async (userId, status) => {
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest(`/api/rbac/users/${userId}/status`, {
+        method: 'PATCH',
+        body: { status },
+      });
+      setNotice('✓ ' + t('status'));
+      loadUsers();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const openRoleEditor = (u) => {
+    setEditingUser(u);
+    setSelectedRoleIds((u.roles || []).map((r) => r.id));
+  };
+
+  const handleSaveRoles = async () => {
+    if (!editingUser) return;
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest(`/api/rbac/users/${editingUser.id}/roles`, {
+        method: 'PUT',
+        body: { roleIds: selectedRoleIds },
+      });
+      setEditingUser(null);
+      setNotice('✓ ' + t('rbac.assign_roles'));
+      loadUsers();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  return (
+    <AppShell title={t('rbac.users_title')}>
+      <div className="glass-panel p-4 flex items-center gap-3">
+        <div className="relative flex-1 max-w-md">
+          <Search className="w-4 h-4 absolute top-1/2 -translate-y-1/2 start-3.5 text-[var(--text-soft)]" />
+          <input
+            className="glass-input !ps-10"
+            placeholder={t('search')}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+      </div>
+
+      {error && (
+        <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-500 text-sm">{error}</div>
+      )}
+      {notice && (
+        <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-500 text-sm">
+          {notice}
+        </div>
+      )}
+
+      {editingUser && canAssignRoles && (
+        <div className="glass-panel-elevated p-5 space-y-4">
+          <div className="font-bold text-sm">
+            {editingUser.fullName || editingUser.username} ({editingUser.email})
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {roles.map((r) => {
+              const active = selectedRoleIds.includes(r.id);
+              return (
+                <button
+                  type="button"
+                  key={r.id}
+                  onClick={() =>
+                    setSelectedRoleIds((prev) => (prev.includes(r.id) ? prev.filter((x) => x !== r.id) : [...prev, r.id]))
+                  }
+                  className={`glass-button !py-1.5 text-xs ${active ? 'primary' : ''}`}
+                >
+                  {isRtl ? r.nameFa : r.nameEn}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex gap-2">
+            <button type="button" onClick={handleSaveRoles} disabled={selectedRoleIds.length === 0} className="glass-button primary">
+              <Save className="w-4 h-4" />
+              <span>{t('rbac.assign_roles')}</span>
+            </button>
+            <button type="button" onClick={() => setEditingUser(null)} className="glass-button">
+              {t('cancel')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="glass-panel p-4 space-y-2.5">
+        {users.length === 0 ? (
+          <div className="text-sm text-[var(--text-muted)]">{t('no_data')}</div>
+        ) : (
+          users.map((u) => (
+            <div
+              key={u.id}
+              className="glass-card-subtle p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="space-y-1">
+                <div className="font-bold text-sm">
+                  {u.fullName || u.username}{' '}
+                  <span className="text-xs font-normal text-[var(--text-muted)]" dir="ltr">
+                    @{u.username} • {u.email}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {u.roles?.map((r) => (
+                    <span key={r.id} className="glass-badge text-[11px]">
+                      {isRtl ? r.nameFa : r.nameEn}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {canManageStatus ? (
+                  <select
+                    className="glass-input !w-auto !py-1.5 text-xs"
+                    value={u.status}
+                    onChange={(e) => handleStatusChange(u.id, e.target.value)}
+                  >
+                    <option value="ACTIVE">ACTIVE</option>
+                    <option value="SUSPENDED">SUSPENDED</option>
+                    <option value="LOCKED">LOCKED</option>
+                  </select>
+                ) : (
+                  <span className="glass-badge">{u.status}</span>
+                )}
+
+                {canAssignRoles && (
+                  <button type="button" onClick={() => openRoleEditor(u)} className="glass-button !py-1.5 text-xs">
+                    {t('edit')}
+                  </button>
+                )}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </AppShell>
+  );
+}

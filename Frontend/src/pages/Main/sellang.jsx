@@ -1,76 +1,74 @@
-import React from 'react';
-import { useNavigate } from '../../lib/router';
+import React, { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import ReactCountryFlag from 'react-country-flag';
-import { ArrowRight, Moon, Sun } from 'lucide-react';
+import { ArrowRight, GraduationCap } from 'lucide-react';
 import { useTheme } from '../../context/themecontext';
+import { useAuth } from '../../context/AuthContext';
+import { useNavigate } from '../../lib/router';
+import ThemeLangControls from '../../components/common/ThemeLangControls';
 
-function LanguageSelection() {
-  const navigate = useNavigate();
+export default function LanguageSelection() {
   const { t } = useTranslation();
-  const { theme, toggleTheme, setLanguage, currentLanguage } = useTheme();
+  const { currentLanguage, changeLanguage, isRtl } = useTheme();
+  const { isLoggedIn } = useAuth();
+  const navigate = useNavigate();
 
-  const handleLanguageChange = (language) => {
-    setLanguage(language);
+  useEffect(() => {
+    if (isLoggedIn) {
+      navigate('/dashboard');
+    }
+  }, [isLoggedIn, navigate]);
+
+  const pickLanguage = (lang) => {
+    changeLanguage(lang);
     navigate('/main');
   };
 
   return (
-    <main className="center-page app-shell">
-      <section className="page-grid grid items-center gap-6 lg:grid-cols-[1.1fr_0.9fr]">
-        <div className="py-10">
-          <p className="eyebrow">Porsino</p>
-          <h1 className="text-balance mt-4 text-5xl font-black leading-tight max-sm:text-4xl">
-            {t('welcome')}
-          </h1>
-          <p className="muted mt-5 max-w-xl text-lg leading-8">{t('about_us_text')}</p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <button className="glass-button primary" onClick={() => handleLanguageChange('en')} type="button">
-              <ReactCountryFlag countryCode="US" svg />
-              English
-              <ArrowRight size={18} />
-            </button>
-            <button className="glass-button" onClick={() => handleLanguageChange('fa')} type="button">
-              <ReactCountryFlag countryCode="IR" svg />
-              فارسی
-              <ArrowRight size={18} />
-            </button>
-          </div>
+    <div className="min-h-screen flex flex-col items-center justify-center p-4 sm:p-8 relative">
+      <div className="w-full max-w-2xl mb-4 flex justify-end">
+        <ThemeLangControls />
+      </div>
+
+      <div className="glass-panel-elevated w-full max-w-2xl p-6 sm:p-10 text-center space-y-8">
+        <div className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-teal-500 to-sky-500 flex items-center justify-center text-white shadow-xl">
+          <GraduationCap className="w-9 h-9" />
         </div>
 
-        <div className="glass-panel-strong rounded-lg p-6">
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <p className="eyebrow">{t('select_language')}</p>
-              <h2 className="mt-2 text-2xl font-extrabold">{t('choose_experience')}</h2>
-            </div>
-            <button className="glass-button subtle !w-auto" onClick={toggleTheme} type="button" title={t('toggle_theme')}>
-              {theme.isDarkMode ? <Sun size={18} /> : <Moon size={18} />}
-            </button>
-          </div>
-          <div className="mt-6 grid gap-3">
-            {[
-              { code: 'en', country: 'US', label: 'English' },
-              { code: 'fa', country: 'IR', label: 'فارسی' },
-            ].map((language) => (
-              <button
-                className={`glass-button justify-between ${currentLanguage === language.code ? 'primary' : ''}`}
-                key={language.code}
-                onClick={() => handleLanguageChange(language.code)}
-                type="button"
-              >
-                <span className="flex items-center gap-2">
-                  <ReactCountryFlag countryCode={language.country} svg />
-                  {language.label}
-                </span>
-                <ArrowRight size={18} />
-              </button>
-            ))}
-          </div>
+        <div className="space-y-3">
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight">{t('app_name')}</h1>
+          <p className="text-sm sm:text-base text-[var(--text-muted)] max-w-lg mx-auto">{t('app_tagline')}</p>
         </div>
-      </section>
-    </main>
+
+        <div className="grid sm:grid-cols-2 gap-4 text-start">
+          <button
+            type="button"
+            onClick={() => pickLanguage('fa')}
+            className={`glass-card-subtle p-5 flex items-center justify-between gap-3 cursor-pointer ${
+              currentLanguage === 'fa' ? 'ring-2 ring-[var(--primary)]' : ''
+            }`}
+          >
+            <div>
+              <div className="font-bold text-lg">فارسی</div>
+              <div className="text-xs text-[var(--text-muted)]">چینش راست‌به‌چپ (RTL) • کنکور ارشد</div>
+            </div>
+            <ArrowRight className={`w-5 h-5 text-[var(--primary)] ${isRtl ? 'rotate-180' : ''}`} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => pickLanguage('en')}
+            className={`glass-card-subtle p-5 flex items-center justify-between gap-3 cursor-pointer ${
+              currentLanguage === 'en' ? 'ring-2 ring-[var(--primary)]' : ''
+            }`}
+          >
+            <div>
+              <div className="font-bold text-lg">English</div>
+              <div className="text-xs text-[var(--text-muted)]">Left-to-Right (LTR) • Full Bilingual UI</div>
+            </div>
+            <ArrowRight className={`w-5 h-5 text-[var(--primary)] ${isRtl ? 'rotate-180' : ''}`} />
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
-
-export default LanguageSelection;

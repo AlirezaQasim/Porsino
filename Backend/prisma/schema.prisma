@@ -2,49 +2,426 @@ generator client {
   provider = "prisma-client-js"
 }
 
-
 datasource db {
-  provider = "mysql"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
-// مدل کاربر
-model User {
-  id        Int      @id @default(autoincrement())
-  username  String   @unique
-  email     String   @unique
-  password  String
-  role      Role     @default(STUDENT)
-  avatar    String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  LOCKED
 }
 
-// مدل سوالات کنکور
-model Question {
-  id            Int      @id @default(autoincrement())
-  text          String   @db.Text // برای متن‌های طولانی
-  optionA       String
-  optionB       String
-  optionC       String
-  optionD       String
-  correctOption String   // A, B, C, or D
-  explanation   String   @db.Text
-  topic         String
-  subTopic      String?
-  difficulty    Difficulty @default(MEDIUM)
-  year          Int
-  createdAt     DateTime @default(now())
+enum OtpPurpose {
+  LOGIN
+  RESET_PASSWORD
+  VERIFY_EMAIL
 }
 
-enum Role {
-  STUDENT
-  TEACHER
-  ADMIN
+enum QuestionType {
+  MCQ
+  SHORT_ANSWER
 }
 
 enum Difficulty {
   EASY
   MEDIUM
   HARD
+}
+
+enum QuestionStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum ExamMode {
+  OFFICIAL
+  CUSTOM
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  PENDING_GRADING
+  GRADED
+  EXPIRED
+}
+
+enum TicketStatus {
+  OPEN
+  IN_REVIEW
+  RESOLVED
+  CLOSED
+}
+
+enum TicketCategory {
+  TECHNICAL
+  SCORE_APPEAL
+  QUESTION_ISSUE
+  ACCOUNT
+}
+
+model User {
+  id               Int           @id @default(autoincrement())
+  username         String        @unique
+  email            String        @unique
+  fullName         String?
+  password         String?
+  avatar           String?
+  status           AccountStatus @default(ACTIVE)
+  emailVerifiedAt  DateTime?
+  failedLoginCount Int           @default(0)
+  lockedUntil      DateTime?
+  tokenVersion     Int           @default(1)
+  preferredLang    String        @default("fa")
+  lastLoginAt      DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  userRoles         UserRole[]         @relation("UserAssignedRoles")
+  assignedUserRoles UserRole[]         @relation("UserRoleAssigner")
+  emailOtps         EmailOtp[]
+  auditLogs         SecurityAuditLog[] @relation("AuditActor")
+  authoredQuestions Question[]         @relation("QuestionAuthor")
+  createdExams      Exam[]             @relation("ExamCreator")
+  examAttempts      ExamAttempt[]      @relation("AttemptCandidate")
+  gradedAttempts    ExamAttempt[]      @relation("AttemptGrader")
+  tickets           SupportTicket[]    @relation("TicketAuthor")
+  assignedTickets   SupportTicket[]    @relation("TicketAssignee")
+  ticketMessages    TicketMessage[]
+}
+
+model EmailOtp {
+  id          Int        @id @default(autoincrement())
+  email       String
+  userId      Int?
+  purpose     OtpPurpose
+  codeHash    String
+  attempts    Int        @default(0)
+  maxAttempts Int        @default(5)
+  expiresAt   DateTime
+  usedAt      DateTime?
+  requestIp   String?
+  createdAt   DateTime   @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([email, purpose, expiresAt])
+}
+
+model Role {
+  id            Int      @id @default(autoincrement())
+  code          String   @unique
+  nameFa        String
+  nameEn        String
+  descriptionFa String?
+  descriptionEn String?
+  isSystem      Boolean  @default(false)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  rolePermissions RolePermission[]
+  roleMenus       RoleMenu[]
+  userRoles       UserRole[]
+}
+
+model Permission {
+  id            Int    @id @default(autoincrement())
+  key           String @unique
+  module        String
+  action        String
+  labelFa       String
+  labelEn       String
+  descriptionFa String?
+  descriptionEn String?
+  riskLevel     Int    @default(1)
+  sortOrder     Int    @default(0)
+
+  rolePermissions RolePermission[]
+
+  @@index([module, sortOrder])
+}
+
+model Menu {
+  id        Int     @id @default(autoincrement())
+  key       String  @unique
+  route     String  @unique
+  labelFa   String
+  labelEn   String
+  icon      String
+  section   String
+  sortOrder Int     @default(0)
+  isActive  Boolean @default(true)
+
+  roleMenus RoleMenu[]
+}
+
+model RolePermission {
+  roleId       Int
+  permissionId Int
+  assignedAt   DateTime @default(now())
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model RoleMenu {
+  roleId     Int
+  menuId     Int
+  assignedAt DateTime @default(now())
+
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  menu Menu @relation(fields: [menuId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, menuId])
+}
+
+model UserRole {
+  userId       Int
+  roleId       Int
+  assignedById Int?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  user       User  @relation("UserAssignedRoles", fields: [userId], references: [id], onDelete: Cascade)
+  role       Role  @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  assignedBy User? @relation("UserRoleAssigner", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@id([userId, roleId])
+}
+
+model SecurityAuditLog {
+  id         Int      @id @default(autoincrement())
+  actorId    Int?
+  action     String
+  targetType String?
+  targetId   String?
+  status     String   @default("SUCCESS")
+  ipAddress  String?
+  userAgent  String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
+}
+
+model Field {
+  id            Int      @id @default(autoincrement())
+  slug          String   @unique
+  code          String?  @unique
+  nameFa        String
+  nameEn        String
+  descriptionFa String?
+  descriptionEn String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+
+  subjects  Subject[]
+  questions Question[]
+  exams     Exam[]
+}
+
+model Subject {
+  id                   Int     @id @default(autoincrement())
+  fieldId              Int
+  slug                 String
+  nameFa               String
+  nameEn               String
+  coefficient          Int     @default(1)
+  defaultQuestionCount Int     @default(15)
+  sortOrder            Int     @default(0)
+  isActive             Boolean @default(true)
+
+  field     Field      @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+  topics    Topic[]
+  questions Question[]
+
+  @@unique([fieldId, slug])
+  @@index([fieldId, sortOrder])
+}
+
+model Topic {
+  id        Int    @id @default(autoincrement())
+  subjectId Int
+  slug      String
+  nameFa    String
+  nameEn    String
+
+  subject   Subject    @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  questions Question[]
+
+  @@unique([subjectId, slug])
+}
+
+model Question {
+  id             Int            @id @default(autoincrement())
+  fieldId        Int
+  subjectId      Int
+  topicId        Int?
+  createdById    Int?
+  type           QuestionType   @default(MCQ)
+  textFa         String         @db.Text
+  textEn         String?        @db.Text
+  optionA        String?        @db.Text
+  optionB        String?        @db.Text
+  optionC        String?        @db.Text
+  optionD        String?        @db.Text
+  optionAEn      String?        @db.Text
+  optionBEn      String?        @db.Text
+  optionCEn      String?        @db.Text
+  optionDEn      String?        @db.Text
+  correctOption  String?
+  sampleAnswerFa String?        @db.Text
+  sampleAnswerEn String?        @db.Text
+  explanationFa  String         @db.Text
+  explanationEn  String?        @db.Text
+  difficulty     Difficulty     @default(MEDIUM)
+  year           Int
+  sourceRef      String?
+  status         QuestionStatus @default(PUBLISHED)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  field          Field           @relation(fields: [fieldId], references: [id], onDelete: Restrict)
+  subject        Subject         @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  topic          Topic?          @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  createdBy      User?           @relation("QuestionAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+  examQuestions  ExamQuestion[]
+  attemptAnswers AttemptAnswer[]
+  tickets        SupportTicket[]
+
+  @@index([fieldId, subjectId, difficulty, status])
+  @@index([year])
+}
+
+model Exam {
+  id              Int      @id @default(autoincrement())
+  titleFa         String
+  titleEn         String
+  descriptionFa   String?  @db.Text
+  descriptionEn   String?  @db.Text
+  mode            ExamMode @default(OFFICIAL)
+  fieldId         Int
+  createdById     Int?
+  durationMinutes Int      @default(60)
+  negativeRatio   Int      @default(3)
+  isPublished     Boolean  @default(false)
+  config          Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  field     Field          @relation(fields: [fieldId], references: [id], onDelete: Restrict)
+  createdBy User?          @relation("ExamCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  questions ExamQuestion[]
+  attempts  ExamAttempt[]
+
+  @@index([mode, isPublished, fieldId])
+}
+
+model ExamQuestion {
+  examId     Int
+  questionId Int
+  orderIndex Int @default(0)
+  weight     Int @default(1)
+
+  exam     Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@id([examId, questionId])
+  @@index([examId, orderIndex])
+}
+
+model ExamAttempt {
+  id                 Int           @id @default(autoincrement())
+  examId             Int
+  userId             Int
+  gradedById         Int?
+  status             AttemptStatus @default(IN_PROGRESS)
+  startedAt          DateTime      @default(now())
+  deadlineAt         DateTime
+  submittedAt        DateTime?
+  gradedAt           DateTime?
+  totalQuestions     Int           @default(0)
+  correctCount       Int           @default(0)
+  wrongCount         Int           @default(0)
+  blankCount         Int           @default(0)
+  rawPercentage      Float         @default(0)
+  negativePercentage Float         @default(0)
+  tabSwitchCount     Int           @default(0)
+  blurEvents         Json?
+  reportSummary      Json?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  exam     Exam            @relation(fields: [examId], references: [id], onDelete: Restrict)
+  user     User            @relation("AttemptCandidate", fields: [userId], references: [id], onDelete: Cascade)
+  gradedBy User?           @relation("AttemptGrader", fields: [gradedById], references: [id], onDelete: SetNull)
+  answers  AttemptAnswer[]
+  tickets  SupportTicket[]
+
+  @@index([userId, status, startedAt])
+  @@index([examId, status])
+}
+
+model AttemptAnswer {
+  id             Int       @id @default(autoincrement())
+  attemptId      Int
+  questionId     Int
+  selectedOption String?
+  textAnswer     String?   @db.Text
+  isFlagged      Boolean   @default(false)
+  isCorrect      Boolean?
+  manualScore    Float?
+  graderNote     String?   @db.Text
+  gradedAt       DateTime?
+  answeredAt     DateTime?
+
+  attempt  ExamAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question Question    @relation(fields: [questionId], references: [id], onDelete: Restrict)
+
+  @@unique([attemptId, questionId])
+}
+
+model SupportTicket {
+  id           Int            @id @default(autoincrement())
+  userId       Int
+  assignedToId Int?
+  attemptId    Int?
+  questionId   Int?
+  category     TicketCategory @default(TECHNICAL)
+  status       TicketStatus   @default(OPEN)
+  priority     String         @default("NORMAL")
+  subject      String
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  user       User            @relation("TicketAuthor", fields: [userId], references: [id], onDelete: Cascade)
+  assignedTo User?           @relation("TicketAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  attempt    ExamAttempt?    @relation(fields: [attemptId], references: [id], onDelete: SetNull)
+  question   Question?       @relation(fields: [questionId], references: [id], onDelete: SetNull)
+  messages   TicketMessage[]
+
+  @@index([userId, status])
+  @@index([category, status])
+}
+
+model TicketMessage {
+  id         Int      @id @default(autoincrement())
+  ticketId   Int
+  senderId   Int?
+  body       String   @db.Text
+  isInternal Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  sender User?         @relation(fields: [senderId], references: [id], onDelete: SetNull)
+
+  @@index([ticketId, createdAt])
 }

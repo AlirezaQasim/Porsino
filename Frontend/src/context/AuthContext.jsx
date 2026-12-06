@@ -1,76 +1,134 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { apiRequest } from '../services/api';
 
 const AuthContext = createContext(null);
 
-const storage = {
-  get(key) {
-    if (import.meta.env.MODE === 'test') return null;
-    try {
-      return typeof window !== 'undefined' && window.localStorage ? window.localStorage.getItem(key) : null;
-    } catch {
-      return null;
-    }
-  },
-  set(key, value) {
-    if (import.meta.env.MODE === 'test') return;
-    try {
-      window.localStorage?.setItem(key, value);
-    } catch {
-      // Storage can be unavailable in tests or restricted browsers.
-    }
-  },
-  remove(key) {
-    if (import.meta.env.MODE === 'test') return;
-    try {
-      window.localStorage?.removeItem(key);
-    } catch {
-      // Storage can be unavailable in tests or restricted browsers.
-    }
-  },
-};
-
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(true);
 
-  useEffect(() => {
-    const token = storage.get('token');
-    if (token) setUser({ isLoggedIn: true });
-    setLoading(false);
+  const refreshProfile = useCallback(async () => {
+    try {
+      const data = await apiRequest('/api/auth/me');
+      setUser(data.user || null);
+      return data.user || null;
+    } catch {
+      setUser(null);
+      return null;
+    } finally {
+      setIsLoading(false);
+    }
   }, []);
 
-  const login = async (email, password) => {
-    const response = await fetch('/api/users/login', {
+  useEffect(() => {
+    refreshProfile();
+  }, [refreshProfile]);
+
+  const loginWithPassword = async (identifier, password) => {
+    const data = await apiRequest('/api/auth/login', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
+      body: { identifier, password },
     });
+    setUser(data.user);
+    return data.user;
+  };
 
-    if (!response.ok) {
-      let errorMessage = 'Email or password is invalid';
-      try {
-        const errorData = await response.json();
-        errorMessage = errorData.message || errorMessage;
-      } catch {
-        // Ignore non-JSON error bodies.
-      }
-      throw new Error(errorMessage);
+  const register = async (payload) => {
+    const data = await apiRequest('/api/auth/register', {
+      method: 'POST',
+      body: payload,
+    });
+    setUser(data.user);
+    return data.user;
+  };
+
+  const requestEmailOtp = async ({ email, purpose, lang }) => {
+    return apiRequest('/api/auth/otp/request', {
+      method: 'POST',
+      body: { email, purpose, lang },
+    });
+  };
+
+  const verifyOtpLogin = async ({ email, code }) => {
+    const data = await apiRequest('/api/auth/otp/verify-login', {
+      method: 'POST',
+      body: { email, code },
+    });
+    setUser(data.user);
+    return data.user;
+  };
+
+  const resetPasswordWithOtp = async ({ email, code, newPassword }) => {
+    return apiRequest('/api/auth/password/reset', {
+      method: 'POST',
+      body: { email, code, newPassword },
+    });
+  };
+
+  const updateProfile = async (payload) => {
+    const data = await apiRequest('/api/auth/me', {
+      method: 'PATCH',
+      body: payload,
+    });
+    setUser(data.user);
+    return data.user;
+  };
+
+  const changePassword = async (payload) => {
+    return apiRequest('/api/auth/password/change', {
+      method: 'POST',
+      body: payload,
+    });
+  };
+
+  const logout = async () => {
+    try {
+      await apiRequest('/api/auth/logout', { method: 'POST' });
+    } finally {
+      setUser(null);
     }
-
-    const data = await response.json();
-    storage.set('token', data.token);
-    setUser({ isLoggedIn: true, ...data.user });
-    return data;
   };
 
-  const logout = () => {
-    storage.remove('token');
-    setUser(null);
-  };
+  const hasPermission = useCallback(
+    (key) => {
+      if (!user) return false;
+      if (user.isAdmin) return true;
+      return Array.isArray(user.permissions) && user.permissions.includes(key);
+    },
+    [user],
+  );
+
+  const hasAnyPermission = useCallback(
+    (...keys) => keys.some((k) => hasPermission(k)),
+    [hasPermission],
+  );
+
+  const hasRole = useCallback(
+    (code) => Boolean(user?.roles?.some((r) => r.code === code)),
+    [user],
+  );
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, loading }}>
-      {!loading && children}
+    <AuthContext.Provider
+      value={{
+        user,
+        isLoggedIn: Boolean(user),
+        isLoading,
+        refreshProfile,
+        loginWithPassword,
+        register,
+        requestEmailOtp,
+        verifyOtpLogin,
+        resetPasswordWithOtp,
+        updateProfile,
+        changePassword,
+        logout,
+        hasPermission,
+        hasAnyPermission,
+        hasRole,
+      }}
+    >
+      {children}
     </AuthContext.Provider>
   );
 };

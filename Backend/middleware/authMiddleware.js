@@ -1,47 +1,118 @@
 const jwt = require('jsonwebtoken');
 const asyncHandler = require('express-async-handler');
-const { prisma } = require('../config/db'); // اتصال به پریزما
+const { prisma } = require('../config/db');
+const { env } = require('../config/env');
+const { extractAuthToken, clearAuthCookie } = require('../utils/cookies');
+const { AppError } = require('./errorMiddleware');
+
+async function loadUserAuthContext(userId) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    include: {
+      userRoles: {
+        where: { isActive: true, role: { isActive: true } },
+        include: {
+          role: {
+            include: {
+              rolePermissions: { include: { permission: true } },
+              roleMenus: {
+                where: { menu: { isActive: true } },
+                include: { menu: true },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!user) return null;
+
+  const roles = [];
+  const permissionSet = new Set();
+  const menuMap = new Map();
+
+  for (const ur of user.userRoles) {
+    const role = ur.role;
+    roles.push({
+      id: role.id,
+      code: role.code,
+      nameFa: role.nameFa,
+      nameEn: role.nameEn,
+    });
+    for (const rp of role.rolePermissions) {
+      permissionSet.add(rp.permission.key);
+    }
+    for (const rm of role.roleMenus) {
+      menuMap.set(rm.menu.key, rm.menu);
+    }
+  }
+
+  const isAdmin = roles.some((r) => r.code === 'ADMIN');
+
+  // If ADMIN exists, keep full visibility of active menus even if matrix was partially customized
+  let menus = Array.from(menuMap.values());
+  if (isAdmin) {
+    const allMenus = await prisma.menu.findMany({
+      where: { isActive: true },
+      orderBy: { sortOrder: 'asc' },
+    });
+    menus = allMenus;
+  } else {
+    menus.sort((a, b) => a.sortOrder - b.sortOrder);
+  }
+
+  return {
+    id: user.id,
+    username: user.username,
+    email: user.email,
+    fullName: user.fullName,
+    avatar: user.avatar,
+    status: user.status,
+    emailVerifiedAt: user.emailVerifiedAt,
+    preferredLang: user.preferredLang,
+    tokenVersion: user.tokenVersion,
+    createdAt: user.createdAt,
+    lastLoginAt: user.lastLoginAt,
+    isAdmin,
+    roles,
+    permissions: Array.from(permissionSet),
+    menus,
+  };
+}
 
 const protect = asyncHandler(async (req, res, next) => {
-    let token;
+  const token = extractAuthToken(req);
+  if (!token) {
+    throw new AppError(401, 'NOT_AUTHENTICATED', 'Authentication required.');
+  }
 
-    if (
-        req.headers.authorization &&
-        req.headers.authorization.startsWith('Bearer')
-    ) {
-        try {
-            token = req.headers.authorization.split(' ')[1];
-            const decoded = jwt.verify(token, process.env.JWT_SECRET);
+  let decoded;
+  try {
+    decoded = jwt.verify(token, env.jwtSecret);
+  } catch {
+    clearAuthCookie(res);
+    throw new AppError(401, 'INVALID_TOKEN', 'Session token is invalid or expired.');
+  }
 
-            // دریافت اطلاعات کاربر از MySQL با استفاده از ID استخراج شده از توکن
-            // با استفاده از select می‌توانیم انتخاب کنیم که پسورد برنگردد
-            req.user = await prisma.user.findUnique({
-                where: { id: decoded.id },
-                select: {
-                    id: true,
-                    username: true,
-                    email: true,
-                    role: true
-                }
-            });
+  const userContext = await loadUserAuthContext(Number(decoded.id));
+  if (!userContext) {
+    clearAuthCookie(res);
+    throw new AppError(401, 'USER_NOT_FOUND', 'User account no longer exists.');
+  }
 
-            if (!req.user) {
-                res.status(401);
-                throw new Error('کاربر متعلق به این توکن دیگر وجود ندارد');
-            }
+  if (decoded.tv !== userContext.tokenVersion) {
+    clearAuthCookie(res);
+    throw new AppError(401, 'SESSION_REVOKED', 'Session has been invalidated. Please log in again.');
+  }
 
-            next();
-        } catch (error) {
-            console.error(error);
-            res.status(401);
-            throw new Error('توکن نامعتبر است یا منقضی شده');
-        }
-    }
+  if (userContext.status !== 'ACTIVE') {
+    clearAuthCookie(res);
+    throw new AppError(403, 'ACCOUNT_INACTIVE', `Account is ${userContext.status.toLowerCase()}.`);
+  }
 
-    if (!token) {
-        res.status(401);
-        throw new Error('توکن احراز هویت یافت نشد');
-    }
+  req.user = userContext;
+  next();
 });
 
-module.exports = protect;
+module.exports = { protect, loadUserAuthContext };

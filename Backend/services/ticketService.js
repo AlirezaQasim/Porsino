@@ -1,0 +1,159 @@
+const { prisma } = require('../config/db');
+const { AppError } = require('../middleware/errorMiddleware');
+const { logAudit } = require('../utils/audit');
+
+async function listTickets(user) {
+  const canViewAll = user.isAdmin || user.permissions?.includes('tickets.view_all');
+  const where = canViewAll ? {} : { userId: user.id };
+
+  return prisma.supportTicket.findMany({
+    where,
+    orderBy: { updatedAt: 'desc' },
+    include: {
+      user: { select: { id: true, username: true, fullName: true, email: true } },
+      assignedTo: { select: { id: true, username: true, fullName: true } },
+      messages: {
+        orderBy: { createdAt: 'asc' },
+        where: canViewAll ? {} : { isInternal: false },
+        include: {
+          sender: { select: { id: true, username: true, fullName: true } },
+        },
+      },
+    },
+  });
+}
+
+async function createTicket(userId, data, req) {
+  const ticket = await prisma.supportTicket.create({
+    data: {
+      userId,
+      category: data.category,
+      priority: data.priority,
+      subject: data.subject,
+      attemptId: data.attemptId || null,
+      questionId: data.questionId || null,
+      messages: {
+        create: {
+          senderId: userId,
+          body: data.body,
+          isInternal: false,
+        },
+      },
+    },
+    include: {
+      user: { select: { id: true, username: true, fullName: true, email: true } },
+      messages: {
+        include: { sender: { select: { id: true, username: true, fullName: true } } },
+      },
+    },
+  });
+
+  await logAudit({
+    actorId: userId,
+    action: 'TICKET_CREATED',
+    targetType: 'SupportTicket',
+    targetId: ticket.id,
+    req,
+    metadata: { category: ticket.category },
+  });
+
+  return ticket;
+}
+
+async function replyTicket(ticketId, user, { body, isInternal }, req) {
+  const ticket = await prisma.supportTicket.findUnique({ where: { id: ticketId } });
+  if (!ticket) {
+    throw new AppError(404, 'TICKET_NOT_FOUND', 'Ticket not found.');
+  }
+
+  const canReplyAll = user.isAdmin || user.permissions?.includes('tickets.view_all');
+  if (ticket.userId !== user.id && !canReplyAll) {
+    throw new AppError(403, 'FORBIDDEN', 'You cannot reply to this ticket.');
+  }
+
+  const msg = await prisma.$transaction(async (tx) => {
+    const created = await tx.ticketMessage.create({
+      data: {
+        ticketId,
+        senderId: user.id,
+        body,
+        isInternal: canReplyAll ? Boolean(isInternal) : false,
+      },
+      include: { sender: { select: { id: true, username: true, fullName: true } } },
+    });
+
+    await tx.supportTicket.update({
+      where: { id: ticketId },
+      data: {
+        updatedAt: new Date(),
+        ...(canReplyAll && !ticket.assignedToId ? { assignedToId: user.id, status: 'IN_REVIEW' } : {}),
+      },
+    });
+
+    return created;
+  });
+
+  await logAudit({
+    actorId: user.id,
+    action: 'TICKET_REPLIED',
+    targetType: 'SupportTicket',
+    targetId: ticketId,
+    req,
+  });
+
+  return msg;
+}
+
+async function updateTicketStatus(ticketId, user, status, req) {
+  const ticket = await prisma.supportTicket.update({
+    where: { id: ticketId },
+    data: {
+      status,
+      assignedToId: user.id,
+    },
+  });
+
+  await logAudit({
+    actorId: user.id,
+    action: 'TICKET_STATUS_UPDATED',
+    targetType: 'SupportTicket',
+    targetId: ticketId,
+    req,
+    metadata: { status },
+  });
+
+  return ticket;
+}
+
+async function listActiveSessions() {
+  const sessions = await prisma.examAttempt.findMany({
+    where: { status: 'IN_PROGRESS' },
+    orderBy: { startedAt: 'desc' },
+    take: 50,
+    include: {
+      user: { select: { id: true, username: true, email: true } },
+      exam: { select: { id: true, titleFa: true, titleEn: true, mode: true } },
+      _count: { select: { answers: true } },
+    },
+  });
+
+  return sessions.map((s) => ({
+    id: s.id,
+    user: s.user,
+    exam: s.exam,
+    startedAt: s.startedAt,
+    deadlineAt: s.deadlineAt,
+    remainingSeconds: Math.max(0, Math.floor((s.deadlineAt.getTime() - Date.now()) / 1000)),
+    answeredCount: s._count.answers,
+    totalQuestions: s.totalQuestions,
+    tabSwitchCount: s.tabSwitchCount,
+  }));
+}
+
+module.exports = {
+  listTickets,
+  createTicket,
+  replyTicket,
+  updateTicketStatus,
+  listActiveSessions,
+};

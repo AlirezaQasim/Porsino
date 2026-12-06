@@ -1,27 +1,28 @@
-const express = require('express');
-const cors = require('cors');
-require('dotenv').config();
-const connectDB = require('./config/db');
+const { env } = require('./config/env');
+const { connectDB, disconnectDB } = require('./config/db');
+const { createApp } = require('./app');
 
-// <--- ایمپورت کردن روت‌ها
-const userRoutes = require('./routes/userroutes');
-// ایمپورت کردن روت‌ها --->
+async function bootstrap() {
+  try {
+    await connectDB();
+  } catch (err) {
+    console.error('[DB_CONNECTION_FAILED] Ensure PostgreSQL is running and DATABASE_URL is configured in Backend/.env.');
+    console.error(err.message);
+    process.exit(1);
+  }
 
-// connectDB();
-const app = express();
-const PORT = process.env.PORT || 8080;
+  const app = createApp();
+  const server = app.listen(env.port, () => {
+    console.log(`Porsino server listening on http://localhost:${env.port}`);
+  });
 
-app.use(cors());
-app.use(express.json());
+  const shutdown = async () => {
+    await disconnectDB();
+    server.close(() => process.exit(0));
+  };
 
-// <--- اتصال روت‌ها به اپلیکیشن
-app.use('/users', userRoutes);
-// اتصال روت‌ها به اپلیکیشن --->
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}
 
-app.get('/', (req, res) => {
-    res.send('Welcome to the Exam Prep Backend!');
-});
-
-app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
-});
+bootstrap();

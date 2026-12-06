@@ -1,62 +1,55 @@
 # Dependencies
 node_modules/
-Frontend/node_modules/
-Backend/node_modules/
+**/node_modules/
 .pnp/
 .pnp.js
 
-# Build output
+# Build & cache output
 dist/
 build/
 out/
-Frontend/dist/
-Frontend/build/
-Frontend/out/
-Backend/dist/
-Backend/build/
+**/dist/
+**/build/
+**/out/
+.vite/
+**/.vite/
+**/.cache/
+*.tsbuildinfo
 
 # Environment files
 .env
 .env.*
 !.env.example
-Frontend/.env
-Frontend/.env.*
-!Frontend/.env.example
-Backend/.env
-Backend/.env.*
-!Backend/.env.example
+**/.env
+**/.env.*
+!**/.env.example
 
-# Logs
+# Generated Prisma client (if custom output)
+Backend/generated/
+/generated/prisma
+
+# Logs & runtime
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
-
-# Test and coverage output
-coverage/
-Frontend/coverage/
-Backend/coverage/
-
-# Framework and hosting output
-.next/
-.vercel/
-.vercel_build_output/
-.vercel/output/
-Frontend/.next/
-Frontend/.vercel/
-Frontend/.vercel_build_output/
-Frontend/.vercel/output/
-
-# OS and editor files
-.DS_Store
-Thumbs.db
-*.swp
-*.swo
-.idea/
-.vscode/
-
-# Runtime and generated artifacts
 *.log
 *.pid
 *.seed
 *.local
+
+# Test & coverage output
+coverage/
+**/coverage/
+test-results/
+playwright-report/
+
+# OS & editor files
+.DS_Store
+**/.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+.idea/
+.vscode/

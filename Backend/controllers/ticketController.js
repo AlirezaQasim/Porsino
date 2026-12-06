@@ -1,0 +1,40 @@
+const asyncHandler = require('express-async-handler');
+const ticketService = require('../services/ticketService');
+
+const getTickets = asyncHandler(async (req, res) => {
+  const tickets = await ticketService.listTickets(req.user);
+  res.json({ success: true, tickets });
+});
+
+const createTicket = asyncHandler(async (req, res) => {
+  const ticket = await ticketService.createTicket(req.user.id, req.body, req);
+  res.status(201).json({ success: true, ticket });
+});
+
+const replyTicket = asyncHandler(async (req, res) => {
+  const message = await ticketService.replyTicket(Number(req.params.id), req.user, req.body, req);
+  res.status(201).json({ success: true, message });
+});
+
+const updateStatus = asyncHandler(async (req, res) => {
+  const ticket = await ticketService.updateTicketStatus(
+    Number(req.params.id),
+    req.user,
+    req.body.status,
+    req,
+  );
+  res.json({ success: true, ticket });
+});
+
+const getActiveSessions = asyncHandler(async (_req, res) => {
+  const sessions = await ticketService.listActiveSessions();
+  res.json({ success: true, sessions });
+});
+
+module.exports = {
+  getTickets,
+  createTicket,
+  replyTicket,
+  updateStatus,
+  getActiveSessions,
+};

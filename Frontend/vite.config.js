@@ -1,32 +1,28 @@
-import path from "path"
-import { defineConfig } from 'vite'
-import react from '@vitejs/plugin-react'
-import tailwindcss from "@tailwindcss/vite" // ۱. ایمپورت کردن تایلوند جدید
-
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
+import path from 'path';
 
 export default defineConfig({
-    plugins: [react(), tailwindcss()],// ۲. اضافه کردن به لیست پلاگین‌ها
-    test: {
-        environment: 'jsdom',
-        globals: true,
-        setupFiles: './src/setupTests.jsx',
-    },resolve: {
-        alias: {
-            '@': path.resolve('./src'), // تنظیم آلیاس برای مسیرهای کوتاه‌تر
-        },
+  plugins: [react(), tailwindcss()],
+  resolve: {
+    alias: {
+      '@': path.resolve(__dirname, './src'),
     },
-    server: {
-        port: 3000, // پورت اجرای فرانت‌اِند
-        proxy: {
-            '/api': {
-                target: 'http://localhost:8080',
-                changeOrigin: true,
-                secure: false,
-                rewrite: (path) => path.replace(/^\/api/, ''), // حذف /api از مسیر درخواست‌ها
-                configure: (proxy, options) => {
-                    console.log('Proxying API requests to http://localhost:8080');
-                },
-            },
-        },
+  },
+  server: {
+    port: 3000,
+    open: false,
+    proxy: {
+      '/api': {
+        target: 'http://localhost:8080',
+        changeOrigin: true,
+      },
     },
-})
+  },
+  test: {
+    globals: true,
+    environment: 'jsdom',
+    setupFiles: ['./src/setupTests.js'],
+  },
+});

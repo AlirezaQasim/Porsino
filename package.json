@@ -1,13 +1,16 @@
 {
   "name": "porsino",
   "version": "1.0.0",
-  "description": "Project Name This is a full-stack web application with a ReactJS frontend and a Node.js/Express.js backend. The frontend is built using Create React App, and the backend is powered by Node.js with Express.js for API routing and server management. Project Structure The project is organized into two main directories:",
+  "description": "Porsino — Bilingual Online M.Sc. Examination & Assessment Platform (Express + Prisma + React/Vite)",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "npm --prefix Backend test && npm --prefix Frontend test",
+    "build": "npm --prefix Frontend run build",
     "backend": "cd Backend && npm run dev",
     "frontend": "cd Frontend && npm run dev",
-    "dev": "concurrently \"npm run backend\" \"npm run frontend\""
+    "dev": "concurrently \"npm run backend\" \"npm run frontend\"",
+    "prisma:migrate": "npm --prefix Backend run prisma:migrate",
+    "prisma:seed": "npm --prefix Backend run prisma:seed"
   },
   "repository": {
     "type": "git",
@@ -25,7 +28,6 @@
     "concurrently": "^9.2.1"
   },
   "dependencies": {
-    "tailwindcss": "^4.3.0",
     "concurrently": "^9.2.1"
   }
 }

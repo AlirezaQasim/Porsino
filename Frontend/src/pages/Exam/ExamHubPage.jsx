@@ -1,0 +1,298 @@
+import React, { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { BookOpen, Clock, Play, SlidersHorizontal, Sparkles } from 'lucide-react';
+import AppShell from '../../components/layout/AppShell';
+import { useTheme } from '../../context/themecontext';
+import { useNavigate } from '../../lib/router';
+import { apiRequest } from '../../services/api';
+
+export default function ExamHubPage() {
+  const { t } = useTranslation();
+  const { isRtl } = useTheme();
+  const navigate = useNavigate();
+
+  const [fields, setFields] = useState([]);
+  const [officialExams, setOfficialExams] = useState([]);
+  const [tab, setTab] = useState('custom');
+  const [selectedFieldId, setSelectedFieldId] = useState(null);
+  const [selectedSubjectIds, setSelectedSubjectIds] = useState([]);
+  const [selectedDifficulties, setSelectedDifficulties] = useState([]);
+  const [questionCount, setQuestionCount] = useState(10);
+  const [durationMinutes, setDurationMinutes] = useState(20);
+  const [negativeRatio, setNegativeRatio] = useState(3);
+  const [includeShortAnswer, setIncludeShortAnswer] = useState(false);
+
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    Promise.all([
+      apiRequest('/api/exams/taxonomy'),
+      apiRequest('/api/exams/official').catch(() => ({ exams: [] })),
+    ])
+      .then(([taxRes, offRes]) => {
+        const loadedFields = taxRes.fields || [];
+        setFields(loadedFields);
+        if (loadedFields.length > 0) {
+          setSelectedFieldId(loadedFields[0].id);
+          setSelectedSubjectIds(loadedFields[0].subjects.map((s) => s.id));
+        }
+        setOfficialExams(offRes.exams || []);
+      })
+      .catch((err) => setError(err.message));
+  }, []);
+
+  const currentField = fields.find((f) => f.id === selectedFieldId) || fields[0];
+
+  const handleFieldChange = (id) => {
+    const numId = Number(id);
+    setSelectedFieldId(numId);
+    const nextField = fields.find((f) => f.id === numId);
+    setSelectedSubjectIds(nextField ? nextField.subjects.map((s) => s.id) : []);
+  };
+
+  const toggleSubject = (id) => {
+    setSelectedSubjectIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const toggleDifficulty = (diff) => {
+    setSelectedDifficulties((prev) => (prev.includes(diff) ? prev.filter((x) => x !== diff) : [...prev, diff]));
+  };
+
+  const handleStartCustom = async (e) => {
+    e.preventDefault();
+    if (!selectedFieldId || selectedSubjectIds.length === 0) return;
+    setError('');
+    setBusy(true);
+    try {
+      const res = await apiRequest('/api/exams/custom/start', {
+        method: 'POST',
+        body: {
+          fieldId: selectedFieldId,
+          subjectIds: selectedSubjectIds,
+          difficulties: selectedDifficulties,
+          questionCount: Number(questionCount),
+          durationMinutes: Number(durationMinutes),
+          negativeRatio: Number(negativeRatio),
+          includeShortAnswer,
+        },
+      });
+      navigate(`/exams/attempt/${res.attemptId}`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStartOfficial = async (examId) => {
+    setError('');
+    setBusy(true);
+    try {
+      const res = await apiRequest(`/api/exams/official/${examId}/start`, { method: 'POST' });
+      navigate(`/exams/attempt/${res.attemptId}`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AppShell title={t('exam.hub_title')}>
+      <div className="glass-panel p-2 inline-flex gap-2">
+        <button
+          type="button"
+          onClick={() => setTab('custom')}
+          className={`glass-button !py-2 ${tab === 'custom' ? 'primary' : '!border-transparent'}`}
+        >
+          <SlidersHorizontal className="w-4 h-4" />
+          <span>{t('exam.custom_tab')}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('official')}
+          className={`glass-button !py-2 ${tab === 'official' ? 'primary' : '!border-transparent'}`}
+        >
+          <Sparkles className="w-4 h-4" />
+          <span>{t('exam.official_tab')}</span>
+        </button>
+      </div>
+
+      {error && (
+        <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-500 text-sm">{error}</div>
+      )}
+
+      {tab === 'custom' ? (
+        <form onSubmit={handleStartCustom} className="glass-panel-elevated p-5 sm:p-7 space-y-6">
+          <div className="space-y-2">
+            <label className="text-sm font-bold block">{t('exam.select_field')}</label>
+            <select
+              className="glass-input max-w-xl"
+              value={selectedFieldId || ''}
+              onChange={(e) => handleFieldChange(e.target.value)}
+            >
+              {fields.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {isRtl ? f.nameFa : f.nameEn}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {currentField && (
+            <div className="space-y-2.5">
+              <label className="text-sm font-bold block">{t('exam.select_subjects')}</label>
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {currentField.subjects.map((subj) => {
+                  const checked = selectedSubjectIds.includes(subj.id);
+                  return (
+                    <button
+                      type="button"
+                      key={subj.id}
+                      onClick={() => toggleSubject(subj.id)}
+                      className={`glass-card-subtle p-3.5 text-start flex items-center justify-between gap-2 cursor-pointer ${
+                        checked ? 'ring-2 ring-[var(--primary)] bg-[var(--primary-soft)]' : ''
+                      }`}
+                    >
+                      <div>
+                        <div className="font-semibold text-sm">{isRtl ? subj.nameFa : subj.nameEn}</div>
+                        <div className="text-xs text-[var(--text-muted)]">
+                          {subj.questionCount} {t('exam.available_questions')} • coeff {subj.coefficient}
+                        </div>
+                      </div>
+                      <input type="checkbox" checked={checked} readOnly className="accent-[var(--primary)]" />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-[var(--text-muted)]">{t('exam.question_count')}</label>
+              <input
+                type="number"
+                min={1}
+                max={60}
+                className="glass-input"
+                value={questionCount}
+                onChange={(e) => setQuestionCount(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-[var(--text-muted)]">{t('exam.duration_minutes')}</label>
+              <input
+                type="number"
+                min={3}
+                max={240}
+                className="glass-input"
+                value={durationMinutes}
+                onChange={(e) => setDurationMinutes(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-1.5 sm:col-span-2">
+              <label className="text-xs font-semibold text-[var(--text-muted)]">{t('exam.negative_ratio')}</label>
+              <select
+                className="glass-input"
+                value={negativeRatio}
+                onChange={(e) => setNegativeRatio(Number(e.target.value))}
+              >
+                <option value={3}>{t('exam.ratio_3')}</option>
+                <option value={0}>{t('exam.ratio_0')}</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-[var(--text-muted)]">{t('exam.select_difficulty')}:</span>
+              {['EASY', 'MEDIUM', 'HARD'].map((diff) => {
+                const active = selectedDifficulties.includes(diff);
+                return (
+                  <button
+                    type="button"
+                    key={diff}
+                    onClick={() => toggleDifficulty(diff)}
+                    className={`glass-button !py-1.5 !px-3 text-xs ${active ? 'primary' : ''}`}
+                  >
+                    {t(`exam.${diff}`)}
+                  </button>
+                );
+              })}
+
+              <label className="flex items-center gap-2 text-xs ms-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeShortAnswer}
+                  onChange={(e) => setIncludeShortAnswer(e.target.checked)}
+                />
+                <span>{t('questions.type_short')}</span>
+              </label>
+            </div>
+
+            <button
+              type="submit"
+              disabled={busy || selectedSubjectIds.length === 0}
+              className="glass-button primary px-6 py-3"
+            >
+              <Play className="w-4 h-4" />
+              <span>{t('exam.start_custom')}</span>
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="grid md:grid-cols-2 gap-4">
+          {officialExams.length === 0 ? (
+            <div className="glass-panel p-6 text-sm text-[var(--text-muted)]">{t('no_data')}</div>
+          ) : (
+            officialExams.map((exam) => (
+              <div key={exam.id} className="glass-panel p-5 sm:p-6 flex flex-col justify-between gap-4">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="glass-badge">
+                      {isRtl ? exam.field?.nameFa : exam.field?.nameEn}
+                    </span>
+                    <span className="text-xs text-[var(--text-muted)]">
+                      {exam.questionCount} {t('exam.questions_unit')}
+                    </span>
+                  </div>
+                  <h3 className="font-bold text-base sm:text-lg">{isRtl ? exam.titleFa : exam.titleEn}</h3>
+                  <p className="text-xs sm:text-sm text-[var(--text-muted)]">
+                    {isRtl ? exam.descriptionFa : exam.descriptionEn}
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 pt-3 border-t border-[var(--glass-border-strong)]">
+                  <div className="flex items-center gap-4 text-xs text-[var(--text-muted)]">
+                    <span className="flex items-center gap-1">
+                      <Clock className="w-3.5 h-3.5" />
+                      {exam.durationMinutes} {t('exam.minutes')}
+                    </span>
+                    <span className="flex items-center gap-1">
+                      <BookOpen className="w-3.5 h-3.5" />
+                      {exam.negativeRatio > 0 ? `-${1}/${exam.negativeRatio}` : t('exam.ratio_0')}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleStartOfficial(exam.id)}
+                    className="glass-button primary !py-2"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    <span>{t('exam.start_official')}</span>
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+    </AppShell>
+  );
+}

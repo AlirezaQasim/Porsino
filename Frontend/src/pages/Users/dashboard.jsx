@@ -1,152 +1,166 @@
-import React, { useState } from 'react';
-import { Link, useNavigate } from '../../lib/router';
-import {
-  Bell,
-  BookOpen,
-  CalendarCheck,
-  CheckCircle2,
-  Home,
-  LogOut,
-  Moon,
-  Settings,
-  Sun,
-  UserRound,
-} from 'lucide-react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Award, CheckCircle2, Clock, FileCheck2, PlayCircle, TrendingUp } from 'lucide-react';
+import AppShell from '../../components/layout/AppShell';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/themecontext';
+import { Link } from '../../lib/router';
+import { apiRequest } from '../../services/api';
 
-function DashboardPage() {
-  const navigate = useNavigate();
-  const { logout } = useAuth();
+export default function DashboardPage() {
   const { t } = useTranslation();
-  const { theme, toggleTheme, currentLanguage, setLanguage } = useTheme();
-  const [showNotifications, setShowNotifications] = useState(false);
-  const [notifications, setNotifications] = useState([
-    { id: 1, title: t('upcoming_exam_compiler'), date: '2026-08-15', read: false },
-    { id: 2, title: t('new_notes_available'), date: '2026-08-01', read: false },
-    { id: 3, title: t('system_update_notice'), date: '2026-07-29', read: true },
-  ]);
+  const { user, hasPermission } = useAuth();
+  const { isRtl } = useTheme();
+  const [attempts, setAttempts] = useState([]);
+  const [loading, setLoading] = useState(true);
 
-  const unreadCount = notifications.filter((notification) => !notification.read).length;
+  const canSeeOwnResults = hasPermission('exams.results_own');
 
-  const handleLogout = () => {
-    logout();
-    navigate('/login');
-  };
+  useEffect(() => {
+    if (!canSeeOwnResults) {
+      setLoading(false);
+      return;
+    }
+    apiRequest('/api/exams/attempts/mine')
+      .then((res) => setAttempts(res.attempts || []))
+      .catch(() => setAttempts([]))
+      .finally(() => setLoading(false));
+  }, [canSeeOwnResults]);
+
+  const completed = attempts.filter((a) => a.status !== 'IN_PROGRESS');
+  const activeAttempts = attempts.filter((a) => a.status === 'IN_PROGRESS');
+  const avgNegative =
+    completed.length > 0
+      ? (completed.reduce((sum, a) => sum + Number(a.negativePercentage || 0), 0) / completed.length).toFixed(1)
+      : '—';
+  const bestScore =
+    completed.length > 0
+      ? Math.max(...completed.map((a) => Number(a.negativePercentage || 0))).toFixed(1)
+      : '—';
 
   return (
-    <main className="app-shell py-6">
-      <section className="page-grid grid gap-6 lg:grid-cols-[260px_1fr]">
-        <aside className="glass-panel-strong rounded-lg p-4 lg:sticky lg:top-6 lg:h-[calc(100vh-3rem)]">
-          <div className="flex items-center gap-3">
-            <div className="grid size-11 place-items-center rounded-lg bg-[var(--primary)] text-white">
-              <BookOpen size={22} />
-            </div>
-            <div>
-              <p className="eyebrow">Porsino</p>
-              <h1 className="font-black">{t('dashboard')}</h1>
-            </div>
-          </div>
-
-          <nav className="mt-8 grid gap-2">
-            <Link className="glass-button primary justify-start" to="/dashboard"><Home size={18} />{t('dashboard')}</Link>
-            <Link className="glass-button justify-start" to="/main"><BookOpen size={18} />{t('my_notes')}</Link>
-            <Link className="glass-button justify-start" to="/profile"><Settings size={18} />{t('settings')}</Link>
-          </nav>
-
-          <div className="mt-8 grid gap-2">
-            <button className="glass-button justify-start" onClick={toggleTheme} type="button">
-              {theme.isDarkMode ? <Sun size={18} /> : <Moon size={18} />}
-              {theme.isDarkMode ? t('light_mode') : t('dark_mode')}
-            </button>
-            <button className="glass-button justify-start" onClick={() => setLanguage(currentLanguage === 'fa' ? 'en' : 'fa')} type="button">
-              {currentLanguage === 'fa' ? 'EN' : 'فا'}
-            </button>
-            <button className="glass-button justify-start" onClick={handleLogout} type="button">
-              <LogOut size={18} />
-              {t('logout')}
-            </button>
-          </div>
-        </aside>
-
-        <section>
-          <header className="glass-panel-strong mb-6 flex flex-wrap items-center justify-between gap-4 rounded-lg p-5">
-            <div>
-              <p className="eyebrow">{t('welcome_back')}</p>
-              <h2 className="text-3xl font-black">{t('welcome_user', { username: 'usertest' })}</h2>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="relative">
-                <button className="glass-button !w-auto" onClick={() => setShowNotifications((value) => !value)} type="button">
-                  <Bell size={18} />
-                  {unreadCount > 0 && <span className="rounded-full bg-[var(--danger)] px-2 py-0.5 text-xs text-white">{unreadCount}</span>}
-                </button>
-                {showNotifications && (
-                  <div className="glass-panel-strong absolute right-0 z-20 mt-3 w-80 rounded-lg p-4 max-sm:right-[-5rem] max-sm:w-[calc(100vw-2rem)]">
-                    <div className="flex items-center justify-between">
-                      <strong>{t('notifications')}</strong>
-                      <button className="text-sm font-bold text-[var(--primary)]" onClick={() => setNotifications((items) => items.map((item) => ({ ...item, read: true })))} type="button">
-                        {t('mark_all_read')}
-                      </button>
-                    </div>
-                    <div className="mt-3 grid gap-2">
-                      {notifications.map((notification) => (
-                        <div className="glass-panel rounded-lg p-3" key={notification.id}>
-                          <p className="font-semibold">{notification.title}</p>
-                          <p className="muted text-sm">{notification.date}</p>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-              <Link className="glass-button !w-auto" to="/profile">
-                <UserRound size={18} />
-                usertest
-              </Link>
-            </div>
-          </header>
-
-          <div className="grid gap-4 md:grid-cols-3">
-            {[
-              [t('total_notes'), '150', BookOpen],
-              [t('completed_chapters'), '25', CheckCircle2],
-              [t('upcoming_exams'), '3', CalendarCheck],
-            ].map(([label, value, Icon]) => (
-              <article className="glass-panel rounded-lg p-5" key={label}>
-                <Icon className="text-[var(--primary)]" size={24} />
-                <strong className="mt-5 block text-4xl">{value}</strong>
-                <p className="muted mt-1">{label}</p>
-              </article>
+    <AppShell title={t('menu.dashboard')}>
+      <div className="glass-panel-elevated p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-2">
+          <h2 className="text-xl sm:text-2xl font-extrabold">
+            {t('dashboard.welcome', { name: user?.fullName || user?.username })}
+          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-[var(--text-muted)]">{t('dashboard.role_badges')}:</span>
+            {user?.roles?.map((r) => (
+              <span key={r.id} className="glass-badge">
+                {isRtl ? r.nameFa : r.nameEn}
+              </span>
             ))}
           </div>
+        </div>
 
-          <section className="glass-panel-strong mt-6 rounded-lg p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="eyebrow">{t('activity')}</p>
-                <h3 className="text-2xl font-black">{t('recent_activity')}</h3>
+        {hasPermission('exams.take') && (
+          <Link to="/exams" className="glass-button primary shrink-0">
+            <PlayCircle className="w-4 h-4" />
+            <span>{t('dashboard.quick_start')}</span>
+          </Link>
+        )}
+      </div>
+
+      {canSeeOwnResults && (
+        <>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div className="glass-panel p-4 sm:p-5 space-y-1.5">
+              <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
+                <span>{t('dashboard.completed_exams')}</span>
+                <CheckCircle2 className="w-4 h-4 text-emerald-500" />
               </div>
-              <Link className="glass-button primary !w-auto" to="/main">{t('explore_project')}</Link>
+              <div className="text-2xl font-extrabold">{completed.length}</div>
             </div>
-            <div className="mt-5 grid gap-3">
-              {[
-                [t('activity_reviewed_chapter', { chapter: t('topic_data_structures') }), '2026-07-29'],
-                [t('activity_completed_quiz', { quiz: t('topic_algorithms') }), '2026-07-27'],
-                [t('activity_added_note', { topic: t('topic_databases') }), '2026-07-24'],
-              ].map(([text, date]) => (
-                <div className="glass-panel flex flex-wrap justify-between gap-3 rounded-lg p-4" key={text}>
-                  <span className="font-semibold">{text}</span>
-                  <span className="muted">{date}</span>
-                </div>
-              ))}
+
+            <div className="glass-panel p-4 sm:p-5 space-y-1.5">
+              <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
+                <span>{t('dashboard.avg_percentage')}</span>
+                <TrendingUp className="w-4 h-4 text-[var(--primary)]" />
+              </div>
+              <div className="text-2xl font-extrabold" dir="ltr">
+                {avgNegative === '—' ? '—' : `${avgNegative}%`}
+              </div>
             </div>
-          </section>
-        </section>
-      </section>
-    </main>
+
+            <div className="glass-panel p-4 sm:p-5 space-y-1.5">
+              <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
+                <span>{t('dashboard.best_score')}</span>
+                <Award className="w-4 h-4 text-amber-500" />
+              </div>
+              <div className="text-2xl font-extrabold" dir="ltr">
+                {bestScore === '—' ? '—' : `${bestScore}%`}
+              </div>
+            </div>
+
+            <div className="glass-panel p-4 sm:p-5 space-y-1.5">
+              <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
+                <span>{t('dashboard.in_progress')}</span>
+                <Clock className="w-4 h-4 text-sky-500" />
+              </div>
+              <div className="text-2xl font-extrabold">{activeAttempts.length}</div>
+            </div>
+          </div>
+
+          <div className="glass-panel p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-base flex items-center gap-2">
+                <FileCheck2 className="w-4 h-4 text-[var(--primary)]" />
+                <span>{t('dashboard.recent_reports')}</span>
+              </h3>
+              <Link to="/report-cards" className="text-xs font-semibold text-[var(--primary)] hover:underline">
+                {t('menu.report_cards')}
+              </Link>
+            </div>
+
+            {loading ? (
+              <div className="text-sm text-[var(--text-muted)]">{t('loading')}</div>
+            ) : attempts.length === 0 ? (
+              <div className="text-sm text-[var(--text-muted)]">{t('no_data')}</div>
+            ) : (
+              <div className="space-y-2.5">
+                {attempts.slice(0, 6).map((item) => (
+                  <div
+                    key={item.id}
+                    className="glass-card-subtle p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1">
+                      <div className="font-bold text-sm">
+                        {isRtl ? item.exam?.titleFa : item.exam?.titleEn}
+                      </div>
+                      <div className="text-xs text-[var(--text-muted)] flex flex-wrap gap-3">
+                        <span>{isRtl ? item.exam?.field?.nameFa : item.exam?.field?.nameEn}</span>
+                        <span>• {new Date(item.startedAt).toLocaleDateString(isRtl ? 'fa-IR' : 'en-US')}</span>
+                        <span>
+                          • {item.correctCount}✓ / {item.wrongCount}✕ / {item.blankCount}−
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3 self-end sm:self-center">
+                      {item.status === 'IN_PROGRESS' ? (
+                        <Link to={`/exams/attempt/${item.id}`} className="glass-button primary !py-1.5 !px-3 text-xs">
+                          {t('dashboard.resume_attempt')}
+                        </Link>
+                      ) : (
+                        <>
+                          <span className="font-extrabold text-sm text-[var(--primary)]" dir="ltr">
+                            {item.negativePercentage}%
+                          </span>
+                          <Link to={`/report-cards/${item.id}`} className="glass-button !py-1.5 !px-3 text-xs">
+                            {t('dashboard.view_report')}
+                          </Link>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </AppShell>
   );
 }
-
-export default DashboardPage;

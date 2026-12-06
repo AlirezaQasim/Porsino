@@ -1,121 +1,195 @@
-import React, { useEffect, useState } from 'react';
-import { Link } from '../../lib/router';
-import { Calendar, KeyRound, Mail, Save, UserRound } from 'lucide-react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { KeyRound, ShieldCheck, UserCog } from 'lucide-react';
+import AppShell from '../../components/layout/AppShell';
+import { useAuth } from '../../context/AuthContext';
+import { useTheme } from '../../context/themecontext';
 
-function UserProfilePage() {
+export default function UserProfilePage() {
   const { t } = useTranslation();
-  const [user, setUser] = useState({
-    username: 'usertest',
-    email: 'user.test@example.com',
-  });
-  const [editUsername, setEditUsername] = useState(user.username);
-  const [editEmail, setEditEmail] = useState(user.email);
-  const [profileMessage, setProfileMessage] = useState('');
-  const [passwordMessage, setPasswordMessage] = useState('');
-  const [selectedYear, setSelectedYear] = useState(2026);
-  const [selectedTopic, setSelectedTopic] = useState('');
+  const { user, updateProfile, changePassword } = useAuth();
+  const { isRtl } = useTheme();
 
-  useEffect(() => {
-    setEditUsername(user.username);
-    setEditEmail(user.email);
-  }, [user]);
+  const [fullName, setFullName] = useState(user?.fullName || '');
+  const [username, setUsername] = useState(user?.username || '');
+  const [preferredLang, setPreferredLang] = useState(user?.preferredLang || 'fa');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
 
-  const handleProfileUpdate = (event) => {
-    event.preventDefault();
-    setUser({ username: editUsername.trim(), email: editEmail.trim() });
-    setProfileMessage(t('profile_updated_success'));
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  const handleSaveProfile = async (e) => {
+    e.preventDefault();
+    setError('');
+    setMessage('');
+    setBusy(true);
+    try {
+      await updateProfile({ fullName, username, preferredLang });
+      setMessage('✓ ' + t('save'));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const handlePasswordUpdate = (event) => {
-    event.preventDefault();
-    setPasswordMessage(t('password_changed_success'));
-    event.currentTarget.reset();
+  const handlePasswordChange = async (e) => {
+    e.preventDefault();
+    setError('');
+    setMessage('');
+    if (newPassword !== confirmPassword) {
+      setError(t('auth.password_mismatch'));
+      return;
+    }
+    setBusy(true);
+    try {
+      await changePassword({ currentPassword: currentPassword || undefined, newPassword });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setMessage('✓ ' + t('auth.reset_success'));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
-    <main className="app-shell py-6">
-      <section className="page-grid">
-        <nav className="glass-panel mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg p-3">
-          <Link className="glass-button subtle !w-auto" to="/dashboard">{t('dashboard')}</Link>
-          <Link className="glass-button primary !w-auto" to="/login">{t('return_to_login')}</Link>
-        </nav>
-
-        <header className="glass-panel-strong rounded-lg p-6">
-          <div className="flex flex-wrap items-center gap-5">
-            <div className="grid size-20 place-items-center rounded-lg bg-[var(--primary)] text-white">
-              <UserRound size={36} />
-            </div>
-            <div>
-              <p className="eyebrow">{t('user_profile')}</p>
-              <h1 className="text-4xl font-black">{user.username}</h1>
-              <p className="muted mt-1">{user.email}</p>
-            </div>
-          </div>
-        </header>
-
-        <div className="mt-6 grid gap-6 lg:grid-cols-2">
-          <form className="glass-panel rounded-lg p-5" onSubmit={handleProfileUpdate}>
-            <h2 className="mb-5 flex items-center gap-2 text-2xl font-black"><Mail size={22} />{t('personal_info')}</h2>
-            <div className="form-stack">
-              <label className="field">
-                <span>{t('username')}</span>
-                <input className="glass-input" value={editUsername} onChange={(event) => setEditUsername(event.target.value)} required />
-              </label>
-              <label className="field">
-                <span>{t('email')}</span>
-                <input className="glass-input" type="email" value={editEmail} onChange={(event) => setEditEmail(event.target.value)} required />
-              </label>
-              {profileMessage && <div className="notice success">{profileMessage}</div>}
-              <button className="glass-button primary" type="submit"><Save size={18} />{t('update_profile')}</button>
-            </div>
-          </form>
-
-          <form className="glass-panel rounded-lg p-5" onSubmit={handlePasswordUpdate}>
-            <h2 className="mb-5 flex items-center gap-2 text-2xl font-black"><KeyRound size={22} />{t('change_password')}</h2>
-            <div className="form-stack">
-              <label className="field">
-                <span>{t('current_password')}</span>
-                <input className="glass-input" type="password" required />
-              </label>
-              <label className="field">
-                <span>{t('new_password')}</span>
-                <input className="glass-input" type="password" minLength={6} required />
-              </label>
-              <label className="field">
-                <span>{t('confirm_new_password')}</span>
-                <input className="glass-input" type="password" minLength={6} required />
-              </label>
-              {passwordMessage && <div className="notice success">{passwordMessage}</div>}
-              <button className="glass-button primary" type="submit"><KeyRound size={18} />{t('change_password_button')}</button>
-            </div>
-          </form>
+    <AppShell title={t('profile.title')}>
+      {error && (
+        <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-500 text-sm">{error}</div>
+      )}
+      {message && (
+        <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-500 text-sm">
+          {message}
         </div>
+      )}
 
-        <form className="glass-panel-strong mt-6 rounded-lg p-5">
-          <h2 className="mb-5 flex items-center gap-2 text-2xl font-black"><Calendar size={22} />{t('learning_settings')}</h2>
-          <div className="grid gap-4 md:grid-cols-2">
-            <label className="field">
-              <span>{t('select_exam_year')}</span>
-              <select className="glass-input" value={selectedYear} onChange={(event) => setSelectedYear(Number(event.target.value))}>
-                {[2026, 2025, 2024, 2023].map((year) => <option key={year}>{year}</option>)}
-              </select>
-            </label>
-            <label className="field">
-              <span>{t('select_exam_topic')}</span>
-              <select className="glass-input" value={selectedTopic} onChange={(event) => setSelectedTopic(event.target.value)}>
-                <option value="">{t('all_topics')}</option>
-                {[t('topic_data_structures'), t('topic_algorithms'), t('topic_operating_systems'), t('topic_databases')].map((topic) => (
-                  <option key={topic} value={topic}>{topic}</option>
-                ))}
-              </select>
-            </label>
+      <div className="grid lg:grid-cols-2 gap-4">
+        <form onSubmit={handleSaveProfile} className="glass-panel p-5 sm:p-6 space-y-4">
+          <h2 className="font-bold text-base flex items-center gap-2">
+            <UserCog className="w-4 h-4 text-[var(--primary)]" />
+            <span>{t('profile.update_info')}</span>
+          </h2>
+
+          <div className="space-y-1.5">
+            <label className="text-xs text-[var(--text-muted)]">{t('auth.full_name')}</label>
+            <input
+              type="text"
+              className="glass-input"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+            />
           </div>
-          <button className="glass-button primary mt-5 !w-auto" type="button">{t('save_settings')}</button>
+
+          <div className="space-y-1.5">
+            <label className="text-xs text-[var(--text-muted)]">{t('auth.username')}</label>
+            <input
+              type="text"
+              dir="ltr"
+              className="glass-input"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              required
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs text-[var(--text-muted)]">{t('auth.email')}</label>
+            <input type="email" dir="ltr" className="glass-input opacity-70" value={user?.email || ''} disabled />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs text-[var(--text-muted)]">{t('language')}</label>
+            <select
+              className="glass-input"
+              value={preferredLang}
+              onChange={(e) => setPreferredLang(e.target.value)}
+            >
+              <option value="fa">{t('persian')}</option>
+              <option value="en">{t('english')}</option>
+            </select>
+          </div>
+
+          <button type="submit" disabled={busy} className="glass-button primary">
+            {t('save')}
+          </button>
         </form>
-      </section>
-    </main>
+
+        <form onSubmit={handlePasswordChange} className="glass-panel p-5 sm:p-6 space-y-4">
+          <h2 className="font-bold text-base flex items-center gap-2">
+            <KeyRound className="w-4 h-4 text-[var(--primary)]" />
+            <span>{t('profile.change_password')}</span>
+          </h2>
+
+          <div className="space-y-1.5">
+            <label className="text-xs text-[var(--text-muted)]">{t('auth.current_password')}</label>
+            <input
+              type="password"
+              className="glass-input"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs text-[var(--text-muted)]">{t('auth.new_password')}</label>
+            <input
+              type="password"
+              className="glass-input"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              minLength={8}
+              required
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs text-[var(--text-muted)]">{t('auth.confirm_password')}</label>
+            <input
+              type="password"
+              className="glass-input"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              minLength={8}
+              required
+            />
+          </div>
+
+          <button type="submit" disabled={busy} className="glass-button primary">
+            {t('profile.change_password')}
+          </button>
+        </form>
+      </div>
+
+      <div className="glass-panel p-5 sm:p-6 space-y-3">
+        <h2 className="font-bold text-base flex items-center gap-2">
+          <ShieldCheck className="w-4 h-4 text-[var(--primary)]" />
+          <span>{t('profile.my_roles')}</span>
+        </h2>
+        <div className="flex flex-wrap gap-2">
+          {user?.roles?.map((r) => (
+            <span key={r.id} className="glass-badge">
+              {isRtl ? r.nameFa : r.nameEn} ({r.code})
+            </span>
+          ))}
+        </div>
+        <div className="flex flex-wrap gap-1.5 pt-2">
+          {user?.permissions?.map((perm) => (
+            <code
+              key={perm}
+              dir="ltr"
+              className="text-[11px] px-2 py-0.5 rounded-md bg-slate-500/15 border border-[var(--glass-border-strong)]"
+            >
+              {perm}
+            </code>
+          ))}
+        </div>
+      </div>
+    </AppShell>
   );
 }
-
-export default UserProfilePage;

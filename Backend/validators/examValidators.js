@@ -1,0 +1,123 @@
+const { z } = require('zod');
+
+const questionBaseSchema = z.object({
+  fieldId: z.number().int().positive(),
+  subjectId: z.number().int().positive(),
+  topicId: z.number().int().positive().nullable().optional(),
+  type: z.enum(['MCQ', 'SHORT_ANSWER']).default('MCQ'),
+  textFa: z.string().trim().min(5),
+  textEn: z.string().trim().nullable().optional(),
+  optionA: z.string().trim().nullable().optional(),
+  optionB: z.string().trim().nullable().optional(),
+  optionC: z.string().trim().nullable().optional(),
+  optionD: z.string().trim().nullable().optional(),
+  optionAEn: z.string().trim().nullable().optional(),
+  optionBEn: z.string().trim().nullable().optional(),
+  optionCEn: z.string().trim().nullable().optional(),
+  optionDEn: z.string().trim().nullable().optional(),
+  correctOption: z.enum(['A', 'B', 'C', 'D']).nullable().optional(),
+  sampleAnswerFa: z.string().trim().nullable().optional(),
+  sampleAnswerEn: z.string().trim().nullable().optional(),
+  explanationFa: z.string().trim().min(3),
+  explanationEn: z.string().trim().nullable().optional(),
+  difficulty: z.enum(['EASY', 'MEDIUM', 'HARD']).default('MEDIUM'),
+  year: z.number().int().min(1370).max(1420),
+  sourceRef: z.string().trim().max(200).nullable().optional(),
+  status: z.enum(['DRAFT', 'PUBLISHED', 'ARCHIVED']).default('PUBLISHED'),
+});
+
+const questionBodySchema = questionBaseSchema.superRefine((val, ctx) => {
+  if (val.type === 'MCQ') {
+    if (!val.optionA || !val.optionB || !val.optionC || !val.optionD) {
+      ctx.addIssue({ code: 'custom', message: 'All 4 options (A, B, C, D) are required for MCQ questions.' });
+    }
+    if (!val.correctOption) {
+      ctx.addIssue({ code: 'custom', message: 'correctOption (A|B|C|D) is required for MCQ questions.' });
+    }
+  }
+});
+
+const questionUpdateSchema = questionBaseSchema.partial();
+
+const bulkImportSchema = z.object({
+  questions: z.array(questionBodySchema).max(500).optional(),
+  csvText: z.string().max(500000).optional(),
+  defaultFieldId: z.number().int().positive().optional(),
+  defaultSubjectId: z.number().int().positive().optional(),
+}).refine((v) => Boolean((v.questions && v.questions.length > 0) || (v.csvText && v.csvText.trim().length > 0)), {
+  message: 'Provide either questions JSON array or csvText.',
+});
+
+const createOfficialExamSchema = z.object({
+  titleFa: z.string().trim().min(3).max(160),
+  titleEn: z.string().trim().min(3).max(160),
+  descriptionFa: z.string().trim().max(1000).optional(),
+  descriptionEn: z.string().trim().max(1000).optional(),
+  fieldId: z.number().int().positive(),
+  durationMinutes: z.number().int().min(5).max(300).default(60),
+  negativeRatio: z.number().int().min(0).max(5).default(3),
+  questionIds: z.array(z.number().int().positive()).min(1).max(200),
+  isPublished: z.boolean().default(true),
+});
+
+const startCustomExamSchema = z.object({
+  fieldId: z.number().int().positive(),
+  subjectIds: z.array(z.number().int().positive()).min(1).max(20),
+  topicIds: z.array(z.number().int().positive()).optional(),
+  difficulties: z.array(z.enum(['EASY', 'MEDIUM', 'HARD'])).optional(),
+  yearFrom: z.number().int().min(1370).max(1420).optional(),
+  yearTo: z.number().int().min(1370).max(1420).optional(),
+  questionCount: z.number().int().min(1).max(100).default(15),
+  durationMinutes: z.number().int().min(3).max(240).optional(),
+  negativeRatio: z.number().int().min(0).max(5).default(3),
+  includeShortAnswer: z.boolean().default(false),
+});
+
+const saveAnswerSchema = z.object({
+  questionId: z.number().int().positive(),
+  selectedOption: z.enum(['A', 'B', 'C', 'D']).nullable().optional(),
+  textAnswer: z.string().max(4000).nullable().optional(),
+  isFlagged: z.boolean().optional(),
+});
+
+const blurEventSchema = z.object({
+  eventType: z.enum(['TAB_HIDDEN', 'WINDOW_BLUR']).default('TAB_HIDDEN'),
+});
+
+const gradeAnswerSchema = z.object({
+  manualScore: z.number().min(0).max(1),
+  graderNote: z.string().trim().max(1000).optional(),
+  finalizeAttempt: z.boolean().default(false),
+});
+
+const createTicketSchema = z.object({
+  category: z.enum(['TECHNICAL', 'SCORE_APPEAL', 'QUESTION_ISSUE', 'ACCOUNT']).default('TECHNICAL'),
+  priority: z.enum(['LOW', 'NORMAL', 'HIGH']).default('NORMAL'),
+  subject: z.string().trim().min(3).max(180),
+  body: z.string().trim().min(5).max(3000),
+  attemptId: z.number().int().positive().nullable().optional(),
+  questionId: z.number().int().positive().nullable().optional(),
+});
+
+const replyTicketSchema = z.object({
+  body: z.string().trim().min(1).max(3000),
+  isInternal: z.boolean().default(false),
+});
+
+const ticketStatusSchema = z.object({
+  status: z.enum(['OPEN', 'IN_REVIEW', 'RESOLVED', 'CLOSED']),
+});
+
+module.exports = {
+  questionBodySchema,
+  questionUpdateSchema,
+  bulkImportSchema,
+  createOfficialExamSchema,
+  startCustomExamSchema,
+  saveAnswerSchema,
+  blurEventSchema,
+  gradeAnswerSchema,
+  createTicketSchema,
+  replyTicketSchema,
+  ticketStatusSchema,
+};
