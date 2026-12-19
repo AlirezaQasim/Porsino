@@ -31,6 +31,10 @@
 
 ![Porsino Grading Desk](./docs/screenshots/panel-grading.jpg)
 
+**report-cards | کارنامه تحلیلی آزمون**
+
+![Porsino Report Cards](./docs/screenshots/report-cards.png)
+
 ---
 
 <a id="english"></a>
