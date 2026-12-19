@@ -86,6 +86,23 @@ async function replyTicket(ticketId, user, { body, isInternal }, req) {
     throw new AppError(403, 'FORBIDDEN', 'You cannot reply to this ticket.');
   }
 
+  if (ticket.status === 'CLOSED') {
+    if (!canReplyAll) {
+      throw new AppError(
+        400,
+        'TICKET_CLOSED',
+        'This ticket is closed and can no longer receive replies. Please open a new ticket if needed.',
+      );
+    }
+    if (!isInternal) {
+      throw new AppError(
+        400,
+        'TICKET_CLOSED_INTERNAL_ONLY',
+        'Only internal staff notes are allowed on a closed ticket. Reopen the ticket to reply publicly.',
+      );
+    }
+  }
+
   const msg = await prisma.$transaction(async (tx) => {
     const created = await tx.ticketMessage.create({
       data: {
@@ -101,7 +118,9 @@ async function replyTicket(ticketId, user, { body, isInternal }, req) {
       where: { id: ticketId },
       data: {
         updatedAt: new Date(),
-        ...(canReplyAll && !ticket.assignedToId ? { assignedToId: user.id, status: 'IN_REVIEW' } : {}),
+        ...(canReplyAll && !ticket.assignedToId && ticket.status !== 'CLOSED'
+          ? { assignedToId: user.id, status: 'IN_REVIEW' }
+          : {}),
       },
     });
 

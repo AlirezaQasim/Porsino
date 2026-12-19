@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { GraduationCap, RotateCcw, Save, Search, X } from 'lucide-react';
 import AppShell from '../../components/layout/AppShell';
+import GlassModal from '../../components/common/GlassModal';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/themecontext';
 import { apiRequest } from '../../services/api';
+import { translateApiError } from '../../utils/errorMessages';
 
 export default function UsersManagementPage() {
   const { t } = useTranslation();
@@ -15,10 +17,13 @@ export default function UsersManagementPage() {
   const [roles, setRoles] = useState([]);
   const [fields, setFields] = useState([]);
   const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState('');
   const [editingUser, setEditingUser] = useState(null);
   const [selectedRoleIds, setSelectedRoleIds] = useState([]);
   const [selectedFieldId, setSelectedFieldId] = useState('');
   const [selectedSpecialty, setSelectedSpecialty] = useState('');
+  const [modalError, setModalError] = useState('');
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -28,10 +33,11 @@ export default function UsersManagementPage() {
   const loadUsers = useCallback(() => {
     const params = new URLSearchParams();
     if (search.trim()) params.set('search', search.trim());
+    if (roleFilter) params.set('role', roleFilter);
     apiRequest(`/api/rbac/users?${params.toString()}`)
       .then((res) => setUsers(res.users || []))
-      .catch((err) => setError(err.message));
-  }, [search]);
+      .catch((err) => setError(translateApiError(err, t)));
+  }, [search, roleFilter, t]);
 
   useEffect(() => {
     loadUsers();
@@ -56,14 +62,15 @@ export default function UsersManagementPage() {
         method: 'PATCH',
         body: { status },
       });
-      setNotice('✓ ' + t('status'));
+      setNotice('✓ ' + t(`rbac.user_status_${status}`, { defaultValue: status }));
       loadUsers();
     } catch (err) {
-      setError(err.message);
+      setError(translateApiError(err, t));
     }
   };
 
   const openEditor = (u) => {
+    setModalError('');
     setEditingUser(u);
     setSelectedRoleIds((u.roles || []).map((r) => r.id));
     setSelectedFieldId(u.fieldId ? String(u.fieldId) : '');
@@ -71,12 +78,16 @@ export default function UsersManagementPage() {
   };
 
   const handleSaveUser = async () => {
-    if (!editingUser) return;
-    setError('');
-    setNotice('');
+    if (!editingUser || busy) return;
+    setModalError('');
+    if (canAssignRoles && selectedRoleIds.length === 0) {
+      setModalError(t('rbac.min_one_role'));
+      return;
+    }
+    setBusy(true);
     try {
       const tasks = [];
-      if (canAssignRoles && selectedRoleIds.length > 0) {
+      if (canAssignRoles) {
         tasks.push(
           apiRequest(`/api/rbac/users/${editingUser.id}/roles`, {
             method: 'PUT',
@@ -100,8 +111,16 @@ export default function UsersManagementPage() {
       setNotice('✓ ' + t('save'));
       loadUsers();
     } catch (err) {
-      setError(err.message);
+      setModalError(translateApiError(err, t));
+    } finally {
+      setBusy(false);
     }
+  };
+
+  const hasFilters = Boolean(search.trim() || roleFilter);
+  const clearFilters = () => {
+    setSearch('');
+    setRoleFilter('');
   };
 
   return (
@@ -126,20 +145,38 @@ export default function UsersManagementPage() {
             </button>
           )}
         </div>
-        {search.trim() && (
+
+        {roles.length > 0 && (
+          <select
+            className="glass-input !w-auto"
+            value={roleFilter}
+            onChange={(e) => setRoleFilter(e.target.value)}
+          >
+            <option value="">{t('rbac.all_roles')}</option>
+            {roles.map((r) => (
+              <option key={r.id} value={r.code}>
+                {isRtl ? r.nameFa : r.nameEn}
+              </option>
+            ))}
+          </select>
+        )}
+
+        {hasFilters && (
           <button
             type="button"
-            onClick={() => setSearch('')}
+            onClick={clearFilters}
             className="glass-button !py-2 !px-3 text-xs whitespace-nowrap !border-red-500/35 !text-red-500 !bg-red-500/10 hover:!bg-red-500/15"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>{t('clear_filter')}</span>
+            <span>{t('clear_filters')}</span>
           </button>
         )}
       </div>
 
       {error && (
-        <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-500 text-sm">{error}</div>
+        <div dir="auto" className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-500 text-sm">
+          {error}
+        </div>
       )}
       {notice && (
         <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-500 text-sm">
@@ -147,81 +184,18 @@ export default function UsersManagementPage() {
         </div>
       )}
 
-      {editingUser && (
-        <div className="glass-panel-elevated p-5 space-y-4">
-          <div className="font-bold text-sm">
-            {editingUser.fullName || editingUser.username} ({editingUser.email})
-          </div>
-
-          {canAssignRoles && (
-            <div className="flex flex-wrap gap-2">
-              {roles.map((r) => {
-                const active = selectedRoleIds.includes(r.id);
-                return (
-                  <button
-                    type="button"
-                    key={r.id}
-                    onClick={() =>
-                      setSelectedRoleIds((prev) =>
-                        prev.includes(r.id) ? prev.filter((x) => x !== r.id) : [...prev, r.id],
-                      )
-                    }
-                    className={`glass-button !py-1.5 text-xs ${active ? 'primary' : ''}`}
-                  >
-                    {isRtl ? r.nameFa : r.nameEn}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {canManageStatus && (
-            <div className="grid sm:grid-cols-2 gap-3 max-w-xl">
-              <select
-                className="glass-input"
-                value={selectedFieldId}
-                onChange={(e) => setSelectedFieldId(e.target.value)}
-              >
-                <option value="">{t('profile.all_fields')}</option>
-                {fields.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {isRtl ? f.nameFa : f.nameEn}
-                  </option>
-                ))}
-              </select>
-              <input
-                className="glass-input"
-                placeholder={t('profile.specialty_placeholder')}
-                value={selectedSpecialty}
-                onChange={(e) => setSelectedSpecialty(e.target.value)}
-              />
-            </div>
-          )}
-
-          <div className="flex gap-2">
-            <button type="button" onClick={handleSaveUser} className="glass-button primary">
-              <Save className="w-4 h-4" />
-              <span>{t('save')}</span>
-            </button>
-            <button type="button" onClick={() => setEditingUser(null)} className="glass-button">
-              {t('cancel')}
-            </button>
-          </div>
-        </div>
-      )}
-
       <div className="glass-panel p-4 space-y-2.5">
         {users.length === 0 ? (
           <div className="py-6 flex flex-col items-center gap-3 text-sm text-[var(--text-muted)]">
             <span>{t('no_data')}</span>
-            {search.trim() && (
+            {hasFilters && (
               <button
                 type="button"
-                onClick={() => setSearch('')}
+                onClick={clearFilters}
                 className="glass-button !py-1.5 !px-3 text-xs whitespace-nowrap !border-red-500/35 !text-red-500 !bg-red-500/10"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>{t('clear_filter')}</span>
+                <span>{t('clear_filters')}</span>
               </button>
             )}
           </div>
@@ -261,12 +235,14 @@ export default function UsersManagementPage() {
                     value={u.status}
                     onChange={(e) => handleStatusChange(u.id, e.target.value)}
                   >
-                    <option value="ACTIVE">ACTIVE</option>
-                    <option value="SUSPENDED">SUSPENDED</option>
-                    <option value="LOCKED">LOCKED</option>
+                    <option value="ACTIVE">{t('rbac.user_status_ACTIVE')}</option>
+                    <option value="SUSPENDED">{t('rbac.user_status_SUSPENDED')}</option>
+                    <option value="LOCKED">{t('rbac.user_status_LOCKED')}</option>
                   </select>
                 ) : (
-                  <span className="glass-badge">{u.status}</span>
+                  <span className="glass-badge">
+                    {t(`rbac.user_status_${u.status}`, { defaultValue: u.status })}
+                  </span>
                 )}
 
                 {(canAssignRoles || canManageStatus) && (
@@ -279,6 +255,86 @@ export default function UsersManagementPage() {
           ))
         )}
       </div>
+
+      <GlassModal
+        open={Boolean(editingUser)}
+        title={editingUser ? `${editingUser.fullName || editingUser.username}` : ''}
+        onClose={() => {
+          if (!busy) setEditingUser(null);
+        }}
+      >
+        <div className="space-y-4">
+          {modalError && (
+            <div dir="auto" className="p-2.5 rounded-xl bg-red-500/15 border border-red-500/30 text-red-500 text-xs">
+              {modalError}
+            </div>
+          )}
+
+          {editingUser && (
+            <div className="text-xs text-[var(--text-muted)]" dir="ltr">
+              @{editingUser.username} • {editingUser.email}
+            </div>
+          )}
+
+          {canAssignRoles && (
+            <div className="space-y-2">
+              <div className="text-xs font-semibold text-[var(--text-muted)]">{t('rbac.assign_roles')}</div>
+              <div className="flex flex-wrap gap-2">
+                {roles.map((r) => {
+                  const active = selectedRoleIds.includes(r.id);
+                  return (
+                    <button
+                      type="button"
+                      key={r.id}
+                      onClick={() =>
+                        setSelectedRoleIds((prev) =>
+                          prev.includes(r.id) ? prev.filter((x) => x !== r.id) : [...prev, r.id],
+                        )
+                      }
+                      className={`glass-button !py-1.5 text-xs ${active ? 'primary' : ''}`}
+                    >
+                      {isRtl ? r.nameFa : r.nameEn}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {canManageStatus && (
+            <div className="space-y-2.5">
+              <select
+                className="glass-input"
+                value={selectedFieldId}
+                onChange={(e) => setSelectedFieldId(e.target.value)}
+              >
+                <option value="">{t('profile.all_fields')}</option>
+                {fields.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {isRtl ? f.nameFa : f.nameEn}
+                  </option>
+                ))}
+              </select>
+              <input
+                className="glass-input"
+                placeholder={t('profile.specialty_placeholder')}
+                value={selectedSpecialty}
+                onChange={(e) => setSelectedSpecialty(e.target.value)}
+              />
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button type="button" disabled={busy} onClick={() => setEditingUser(null)} className="glass-button">
+              {t('cancel')}
+            </button>
+            <button type="button" disabled={busy} onClick={handleSaveUser} className="glass-button primary">
+              <Save className="w-4 h-4" />
+              <span>{t('save')}</span>
+            </button>
+          </div>
+        </div>
+      </GlassModal>
     </AppShell>
   );
 }

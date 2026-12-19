@@ -252,7 +252,12 @@
     "subtitle": "Grade analytical responses & review score appeals (enforcing NIST Separation of Duties)",
     "score_fraction": "Score (0 to 1)",
     "note": "Feedback for Candidate",
+    "save_grade": "Save Score",
     "finalize": "Save Grade & Finalize",
+    "filter_all": "All",
+    "filter_pending": "Pending",
+    "filter_graded": "Finalized",
+    "refresh": "Refresh",
     "open_sheet": "Review Submission",
     "candidate_field": "Candidate Field",
     "candidate_specialty": "Specialty",
@@ -284,7 +289,19 @@
     "category": "Category",
     "message": "Message",
     "reply_placeholder": "Write your reply...",
-    "send_reply": "Send Reply"
+    "send_reply": "Send Reply",
+    "internal_note": "Internal note (staff & admin only)",
+    "internal_badge": "Internal Note",
+    "closed_notice": "This ticket is closed and no longer accepts replies. Please open a new ticket if needed.",
+    "closed_internal_only": "Ticket is closed — replies are posted as internal staff/admin notes only.",
+    "cat_TECHNICAL": "Technical",
+    "cat_SCORE_APPEAL": "Score Appeal",
+    "cat_QUESTION_ISSUE": "Question Issue",
+    "cat_ACCOUNT": "Account",
+    "status_OPEN": "Open",
+    "status_IN_REVIEW": "In Review",
+    "status_RESOLVED": "Resolved",
+    "status_CLOSED": "Closed"
   },
   "rbac": {
     "title": "Role-Based Access Control Matrix",
@@ -295,7 +312,19 @@
     "save_matrix": "Save Matrix Changes",
     "users_title": "User Accounts & Role Assignment",
     "assign_roles": "Save Roles",
-    "audit_title": "Security Audit Logs"
+    "audit_title": "Security Audit Logs",
+    "system_role": "System Role",
+    "confirm_delete_role": "Delete custom role \"{{name}}\"?",
+    "all_roles": "All Roles",
+    "min_one_role": "At least one role must be assigned to the user.",
+    "user_status_ACTIVE": "Active",
+    "user_status_SUSPENDED": "Suspended",
+    "user_status_LOCKED": "Locked",
+    "audit_all": "All Statuses",
+    "audit_success": "Success",
+    "audit_failure": "Failed",
+    "search_permissions": "Filter permissions or menus...",
+    "quick_actions": "Quick Panel Access"
   },
   "profile": {
     "title": "Profile & Security Settings",
@@ -385,6 +414,17 @@
     "NOT_AUTHENTICATED": "Please sign in to continue.",
     "VALIDATION_ERROR": "Input data is invalid or exceeds field limits.",
     "PAYLOAD_TOO_LARGE": "Request payload exceeds the 2MB limit.",
-    "INVALID_ARCHIVE_KIND": "Invalid archive item type."
+    "INVALID_ARCHIVE_KIND": "Invalid archive item type.",
+    "LAST_ADMIN_PROTECTED": "Cannot remove the ADMIN role from the last active administrator.",
+    "CANNOT_SUSPEND_SELF": "You cannot suspend or lock your own active administrator account.",
+    "CANNOT_DELETE_SYSTEM_ROLE": "Built-in system roles cannot be deleted.",
+    "CANNOT_DEACTIVATE_ADMIN": "The ADMIN role cannot be deactivated.",
+    "INVALID_CREDENTIALS": "Invalid email/username or password.",
+    "ACCOUNT_LOCKED": "This account is temporarily locked. Please try again later.",
+    "INVALID_OTP": "The 6-digit OTP code is invalid or expired.",
+    "EMAIL_ALREADY_EXISTS": "This email address is already registered.",
+    "USERNAME_ALREADY_EXISTS": "This username is already taken.",
+    "TICKET_CLOSED": "This ticket is closed and no longer accepts replies.",
+    "TICKET_CLOSED_INTERNAL_ONLY": "Only internal staff notes are allowed on a closed ticket. Reopen it to reply publicly."
   }
 }

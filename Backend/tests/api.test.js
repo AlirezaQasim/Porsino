@@ -241,6 +241,30 @@ test('ticketService verifies attempt ownership and notifies on public staff repl
     assert.equal(notifications.length, 1);
     assert.equal(notifications[0].userId, 10);
     assert.equal(notifications[0].type, 'SYSTEM');
+
+    // Closed ticket rules: student blocked, staff public reply blocked, staff internal note allowed
+    patchMethod(
+      prisma.supportTicket,
+      'findUnique',
+      async () => ({ id: 21, userId: 10, subject: 'Closed Ticket', status: 'CLOSED', assignedToId: 4 }),
+      restores,
+    );
+    await assert.rejects(
+      () =>
+        ticketService.replyTicket(
+          21,
+          { id: 10, isAdmin: false, permissions: ['tickets.view_own'] },
+          { body: 'One more message', isInternal: false },
+          {},
+        ),
+      (err) => err.statusCode === 400 && err.code === 'TICKET_CLOSED',
+    );
+    await assert.rejects(
+      () => ticketService.replyTicket(21, staff, { body: 'Public on closed', isInternal: false }, {}),
+      (err) => err.statusCode === 400 && err.code === 'TICKET_CLOSED_INTERNAL_ONLY',
+    );
+    await ticketService.replyTicket(21, staff, { body: 'Admin-Support coordination', isInternal: true }, {});
+    assert.equal(notifications.length, 1);
   } finally {
     restores.reverse().forEach((fn) => fn());
   }

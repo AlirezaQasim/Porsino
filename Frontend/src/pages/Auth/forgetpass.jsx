@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { KeyRound, Lock, Mail } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Lock, Mail } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/themecontext';
 import { Link, useNavigate } from '../../lib/router';
+import { translateApiError } from '../../utils/errorMessages';
 import ThemeLangControls from '../../components/common/ThemeLangControls';
 
 export default function ForgetPasswordPage() {
@@ -19,9 +20,15 @@ export default function ForgetPasswordPage() {
   const [otpSent, setOtpSent] = useState(false);
   const [cooldown, setCooldown] = useState(0);
 
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const redirectTimerRef = useRef(null);
+
+  useEffect(() => () => {
+    if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+  }, []);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -44,7 +51,7 @@ export default function ForgetPasswordPage() {
       setCooldown(res.cooldownSeconds || 60);
       setNotice(t('auth.otp_sent_notice'));
     } catch (err) {
-      setError(err.message);
+      setError(translateApiError(err, t));
     } finally {
       setBusy(false);
     }
@@ -63,9 +70,9 @@ export default function ForgetPasswordPage() {
     try {
       await resetPasswordWithOtp({ email, code, newPassword });
       setNotice(t('auth.reset_success'));
-      setTimeout(() => navigate('/login'), 1500);
+      redirectTimerRef.current = setTimeout(() => navigate('/login'), 1500);
     } catch (err) {
-      setError(err.message);
+      setError(translateApiError(err, t));
     } finally {
       setBusy(false);
     }
@@ -87,7 +94,7 @@ export default function ForgetPasswordPage() {
         </div>
 
         {error && (
-          <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-500 text-xs sm:text-sm">
+          <div dir="auto" className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-500 text-xs sm:text-sm">
             {error}
           </div>
         )}
@@ -140,20 +147,28 @@ export default function ForgetPasswordPage() {
             <div className="relative">
               <Lock className="w-4 h-4 absolute top-1/2 -translate-y-1/2 start-3.5 text-[var(--text-soft)]" />
               <input
-                type="password"
-                className="glass-input !ps-10"
+                type={showPassword ? 'text' : 'password'}
+                className="glass-input !ps-10 !pe-10"
                 placeholder={`${t('auth.new_password')} (8+)`}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 minLength={8}
                 required
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((s) => !s)}
+                className="absolute top-1/2 -translate-y-1/2 end-3 text-[var(--text-soft)] hover:text-[var(--text-main)] cursor-pointer"
+                aria-label="Toggle password"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
 
             <div className="relative">
               <Lock className="w-4 h-4 absolute top-1/2 -translate-y-1/2 start-3.5 text-[var(--text-soft)]" />
               <input
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 className="glass-input !ps-10"
                 placeholder={t('auth.confirm_password')}
                 value={confirmPassword}

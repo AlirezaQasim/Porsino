@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Calendar, Check, ClipboardCheck, GraduationCap, Layers, User } from 'lucide-react';
+import { Calendar, Check, ClipboardCheck, GraduationCap, Layers, RefreshCw, Save, User } from 'lucide-react';
 import AppShell from '../../components/layout/AppShell';
 import { useTheme } from '../../context/themecontext';
 import { apiRequest } from '../../services/api';
@@ -11,17 +11,22 @@ export default function GradingWorkspacePage() {
   const { isRtl } = useTheme();
 
   const [queue, setQueue] = useState([]);
+  const [statusFilter, setStatusFilter] = useState('ALL');
   const [selectedReport, setSelectedReport] = useState(null);
   const [scores, setScores] = useState({});
   const [notes, setNotes] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
   const loadQueue = useCallback(() => {
-    apiRequest('/api/grading/queue')
+    setLoading(true);
+    apiRequest(`/api/grading/queue?status=${statusFilter}`)
       .then((res) => setQueue(res.items || []))
-      .catch((err) => setError(translateApiError(err, t)));
-  }, []);
+      .catch((err) => setError(translateApiError(err, t)))
+      .finally(() => setLoading(false));
+  }, [statusFilter, t]);
 
   useEffect(() => {
     loadQueue();
@@ -46,24 +51,27 @@ export default function GradingWorkspacePage() {
     }
   };
 
-  const handleGrade = async (questionId) => {
-    if (!selectedReport) return;
+  const handleGrade = async (questionId, finalizeAttempt = false) => {
+    if (!selectedReport || busy) return;
     setError('');
     setNotice('');
+    setBusy(true);
     try {
       await apiRequest(`/api/grading/attempts/${selectedReport.id}/questions/${questionId}`, {
         method: 'PUT',
         body: {
           manualScore: Number(scores[questionId] ?? 0),
           graderNote: notes[questionId] || '',
-          finalizeAttempt: true,
+          finalizeAttempt,
         },
       });
-      setNotice('✓ ' + t('grading.finalize'));
+      setNotice('✓ ' + (finalizeAttempt ? t('grading.finalize') : t('grading.save_grade')));
       loadQueue();
       openAttempt(selectedReport.id);
     } catch (err) {
       setError(translateApiError(err, t));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -77,7 +85,28 @@ export default function GradingWorkspacePage() {
 
   return (
     <AppShell title={t('grading.title')}>
-      <div className="glass-panel p-4 text-xs sm:text-sm text-[var(--text-muted)]">{t('grading.subtitle')}</div>
+      <div className="glass-panel p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="text-xs sm:text-sm text-[var(--text-muted)]">{t('grading.subtitle')}</div>
+        <div className="flex flex-wrap items-center gap-2">
+          {[
+            ['ALL', t('grading.filter_all')],
+            ['PENDING', t('grading.filter_pending')],
+            ['GRADED', t('grading.filter_graded')],
+          ].map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setStatusFilter(key)}
+              className={`glass-button !py-1.5 !px-3 text-xs ${statusFilter === key ? 'primary' : ''}`}
+            >
+              {label}
+            </button>
+          ))}
+          <button type="button" onClick={loadQueue} className="glass-button !py-1.5 !px-2.5 text-xs">
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+      </div>
 
       {error && (
         <div dir="auto" className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-500 text-sm">
@@ -93,7 +122,9 @@ export default function GradingWorkspacePage() {
       <div className="grid lg:grid-cols-3 gap-4">
         {/* Queue Cards */}
         <div className="glass-panel p-4 space-y-3 h-fit">
-          {queue.length === 0 ? (
+          {loading ? (
+            <div className="text-sm text-[var(--text-muted)]">{t('loading')}</div>
+          ) : queue.length === 0 ? (
             <div className="text-sm text-[var(--text-muted)]">{t('no_data')}</div>
           ) : (
             queue.map((item) => {
@@ -117,7 +148,13 @@ export default function GradingWorkspacePage() {
                     <div className="font-bold text-sm leading-snug">
                       {item.candidate?.fullName || item.candidate?.username}
                     </div>
-                    <span className="glass-badge text-[10px] shrink-0">
+                    <span
+                      className={`glass-badge text-[10px] shrink-0 ${
+                        item.status === 'PENDING_GRADING'
+                          ? '!bg-amber-500/15 !text-amber-500'
+                          : '!bg-emerald-500/15 !text-emerald-500'
+                      }`}
+                    >
                       {t(`report.${item.status}`, { defaultValue: item.status })}
                     </span>
                   </div>
@@ -255,14 +292,26 @@ export default function GradingWorkspacePage() {
                           onChange={(e) => setNotes({ ...notes, [item.questionId]: e.target.value })}
                         />
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleGrade(item.questionId)}
-                        className="glass-button primary !py-2 text-xs"
-                      >
-                        <Check className="w-3.5 h-3.5" />
-                        <span>{t('grading.finalize')}</span>
-                      </button>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleGrade(item.questionId, false)}
+                          className="glass-button !py-2 text-xs"
+                        >
+                          <Save className="w-3.5 h-3.5 text-[var(--primary)]" />
+                          <span>{t('grading.save_grade')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleGrade(item.questionId, true)}
+                          className="glass-button primary !py-2 text-xs"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>{t('grading.finalize')}</span>
+                        </button>
+                      </div>
                     </div>
                   ) : (
                     <div className="text-xs text-[var(--text-muted)]">

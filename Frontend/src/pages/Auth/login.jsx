@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { KeyRound, Lock, Mail, ShieldCheck, User } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Lock, Mail, ShieldCheck, User } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/themecontext';
 import { Link, useNavigate } from '../../lib/router';
+import { translateApiError } from '../../utils/errorMessages';
 import ThemeLangControls from '../../components/common/ThemeLangControls';
 
 export default function LoginPage() {
@@ -15,6 +16,7 @@ export default function LoginPage() {
   const [mode, setMode] = useState('password');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
 
   const [otpEmail, setOtpEmail] = useState('');
   const [otpCode, setOtpCode] = useState('');
@@ -43,7 +45,7 @@ export default function LoginPage() {
       await loginWithPassword(identifier, password);
       navigate('/dashboard');
     } catch (err) {
-      setError(err.message);
+      setError(translateApiError(err, t));
     } finally {
       setBusy(false);
     }
@@ -63,7 +65,7 @@ export default function LoginPage() {
       setCooldown(res.cooldownSeconds || 60);
       setNotice(t('auth.otp_sent_notice'));
     } catch (err) {
-      setError(err.message);
+      setError(translateApiError(err, t));
     } finally {
       setBusy(false);
     }
@@ -77,7 +79,7 @@ export default function LoginPage() {
       await verifyOtpLogin({ email: otpEmail, code: otpCode });
       navigate('/dashboard');
     } catch (err) {
-      setError(err.message);
+      setError(translateApiError(err, t));
     } finally {
       setBusy(false);
     }
@@ -132,7 +134,7 @@ export default function LoginPage() {
         </div>
 
         {error && (
-          <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-500 text-xs sm:text-sm">
+          <div dir="auto" className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-500 text-xs sm:text-sm">
             {error}
           </div>
         )}
@@ -158,13 +160,21 @@ export default function LoginPage() {
             <div className="relative">
               <Lock className="w-4 h-4 absolute top-1/2 -translate-y-1/2 start-3.5 text-[var(--text-soft)]" />
               <input
-                type="password"
-                className="glass-input !ps-10"
+                type={showPassword ? 'text' : 'password'}
+                className="glass-input !ps-10 !pe-10"
                 placeholder={t('auth.password')}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((s) => !s)}
+                className="absolute top-1/2 -translate-y-1/2 end-3 text-[var(--text-soft)] hover:text-[var(--text-main)] cursor-pointer"
+                aria-label="Toggle password"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
 
             <div className="flex justify-end">

@@ -1,14 +1,21 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  Archive,
   Award,
   BellRing,
   Calendar,
   CheckCircle2,
+  ClipboardCheck,
   Clock,
+  Database,
   FileCheck2,
   GraduationCap,
+  LifeBuoy,
+  PenSquare,
   PlayCircle,
+  ScrollText,
+  ShieldCheck,
   TrendingUp,
   Users,
 } from 'lucide-react';
@@ -18,6 +25,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/themecontext';
 import { Link } from '../../lib/router';
 import { apiRequest } from '../../services/api';
+import { translateApiError } from '../../utils/errorMessages';
 
 export default function DashboardPage() {
   const { t } = useTranslation();
@@ -65,7 +73,7 @@ export default function DashboardPage() {
       emitNotificationsUpdated();
       loadUpcoming();
     } catch (err) {
-      setError(err.message);
+      setError(translateApiError(err, t));
     } finally {
       setBusyExamId(null);
     }
@@ -125,12 +133,75 @@ export default function DashboardPage() {
       )}
 
       {error && (
-        <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-500 text-sm">{error}</div>
+        <div dir="auto" className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-500 text-sm">
+          {error}
+        </div>
       )}
       {notice && (
         <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-500 text-sm">
           {notice}
         </div>
+      )}
+
+      {/* Role-aware Quick Actions for Admin / Designer / Grader / Support */}
+      {(hasPermission('questions.view') ||
+        hasPermission('grading.view_queue') ||
+        hasPermission('tickets.view_all') ||
+        hasPermission('users.view') ||
+        hasPermission('rbac.view')) && (
+        <section className="glass-panel p-5 space-y-3">
+          <h3 className="font-bold text-sm sm:text-base">{t('rbac.quick_actions')}</h3>
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
+            {hasPermission('questions.view') && (
+              <Link to="/questions" className="glass-card-subtle p-4 flex items-center gap-3 hover:!border-[var(--primary)]">
+                <Database className="w-5 h-5 text-[var(--primary)] shrink-0" />
+                <span className="text-sm font-semibold">{t('menu.questions_bank')}</span>
+              </Link>
+            )}
+            {(user?.isAdmin || hasPermission('questions.create') || hasPermission('questions.update')) && (
+              <Link to="/questions/design" className="glass-card-subtle p-4 flex items-center gap-3 hover:!border-sky-400">
+                <PenSquare className="w-5 h-5 text-sky-400 shrink-0" />
+                <span className="text-sm font-semibold">{t('menu.questions_design')}</span>
+              </Link>
+            )}
+            {hasPermission('questions.view') && (
+              <Link to="/questions/archive" className="glass-card-subtle p-4 flex items-center gap-3 hover:!border-amber-400">
+                <Archive className="w-5 h-5 text-amber-400 shrink-0" />
+                <span className="text-sm font-semibold">{t('menu.questions_archive')}</span>
+              </Link>
+            )}
+            {hasPermission('grading.view_queue') && (
+              <Link to="/grading" className="glass-card-subtle p-4 flex items-center gap-3 hover:!border-emerald-400">
+                <ClipboardCheck className="w-5 h-5 text-emerald-400 shrink-0" />
+                <span className="text-sm font-semibold">{t('menu.grading')}</span>
+              </Link>
+            )}
+            {(hasPermission('tickets.view_own') || hasPermission('tickets.view_all')) && (
+              <Link to="/support" className="glass-card-subtle p-4 flex items-center gap-3 hover:!border-teal-400">
+                <LifeBuoy className="w-5 h-5 text-teal-400 shrink-0" />
+                <span className="text-sm font-semibold">{t('menu.support')}</span>
+              </Link>
+            )}
+            {hasPermission('users.view') && (
+              <Link to="/admin/users" className="glass-card-subtle p-4 flex items-center gap-3 hover:!border-sky-400">
+                <Users className="w-5 h-5 text-sky-400 shrink-0" />
+                <span className="text-sm font-semibold">{t('menu.admin_users')}</span>
+              </Link>
+            )}
+            {hasPermission('rbac.view') && (
+              <Link to="/admin/rbac" className="glass-card-subtle p-4 flex items-center gap-3 hover:!border-[var(--primary)]">
+                <ShieldCheck className="w-5 h-5 text-[var(--primary)] shrink-0" />
+                <span className="text-sm font-semibold">{t('menu.admin_rbac')}</span>
+              </Link>
+            )}
+            {hasPermission('audit.view') && (
+              <Link to="/admin/audit" className="glass-card-subtle p-4 flex items-center gap-3 hover:!border-amber-400">
+                <ScrollText className="w-5 h-5 text-amber-400 shrink-0" />
+                <span className="text-sm font-semibold">{t('menu.admin_audit')}</span>
+              </Link>
+            )}
+          </div>
+        </section>
       )}
 
       {/* Upcoming Exam Announcements & Pre-registration */}
