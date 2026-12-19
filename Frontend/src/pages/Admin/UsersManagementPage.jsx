@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { GraduationCap, Save, Search } from 'lucide-react';
+import { GraduationCap, RotateCcw, Save, Search, X } from 'lucide-react';
 import AppShell from '../../components/layout/AppShell';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/themecontext';
@@ -106,16 +106,36 @@ export default function UsersManagementPage() {
 
   return (
     <AppShell title={t('rbac.users_title')}>
-      <div className="glass-panel p-4 flex items-center gap-3">
-        <div className="relative flex-1 max-w-md">
+      <div className="glass-panel p-4 flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-[220px] max-w-md">
           <Search className="w-4 h-4 absolute top-1/2 -translate-y-1/2 start-3.5 text-[var(--text-soft)]" />
           <input
-            className="glass-input !ps-10"
+            className={`glass-input !ps-10 ${search ? '!pe-9' : ''}`}
             placeholder={t('search')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              aria-label={t('clear_filter')}
+              className="absolute top-1/2 -translate-y-1/2 end-2.5 p-0.5 rounded-md text-[var(--text-muted)] hover:text-red-500 hover:bg-red-500/10 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
+        {search.trim() && (
+          <button
+            type="button"
+            onClick={() => setSearch('')}
+            className="glass-button !py-2 !px-3 text-xs whitespace-nowrap !border-red-500/35 !text-red-500 !bg-red-500/10 hover:!bg-red-500/15"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>{t('clear_filter')}</span>
+          </button>
+        )}
       </div>
 
       {error && (
@@ -192,7 +212,19 @@ export default function UsersManagementPage() {
 
       <div className="glass-panel p-4 space-y-2.5">
         {users.length === 0 ? (
-          <div className="text-sm text-[var(--text-muted)]">{t('no_data')}</div>
+          <div className="py-6 flex flex-col items-center gap-3 text-sm text-[var(--text-muted)]">
+            <span>{t('no_data')}</span>
+            {search.trim() && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                className="glass-button !py-1.5 !px-3 text-xs whitespace-nowrap !border-red-500/35 !text-red-500 !bg-red-500/10"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{t('clear_filter')}</span>
+              </button>
+            )}
+          </div>
         ) : (
           users.map((u) => (
             <div

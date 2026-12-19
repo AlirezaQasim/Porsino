@@ -7,6 +7,7 @@ const {
   questionBodySchema,
   questionUpdateSchema,
   bulkImportSchema,
+  bulkDeleteQuestionsSchema,
   questionGroupSchema,
   questionGroupUpdateSchema,
 } = require('../validators/examValidators');
@@ -29,6 +30,11 @@ router.patch(
   validateBody(questionGroupUpdateSchema),
   questionController.updateGroup,
 );
+router.delete(
+  '/groups/:id',
+  requirePermissions('questions.delete'),
+  questionController.deleteGroup,
+);
 
 router.get('/', requirePermissions('questions.view'), questionController.listQuestions);
 router.post('/', requirePermissions('questions.create'), validateBody(questionBodySchema), questionController.createQuestion);
@@ -38,6 +44,13 @@ router.post(
   validateBody(bulkImportSchema),
   questionController.bulkImport,
 );
+router.post(
+  '/bulk-delete',
+  requirePermissions('questions.delete'),
+  validateBody(bulkDeleteQuestionsSchema),
+  questionController.bulkDelete,
+);
+router.get('/:id', requirePermissions('questions.view'), questionController.getQuestion);
 router.patch('/:id', requirePermissions('questions.update'), validateBody(questionUpdateSchema), questionController.updateQuestion);
 router.delete('/:id', requirePermissions('questions.delete'), questionController.deleteQuestion);
 

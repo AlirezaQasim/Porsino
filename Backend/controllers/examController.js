@@ -8,6 +8,62 @@ const getTaxonomy = asyncHandler(async (_req, res) => {
   res.json({ success: true, fields });
 });
 
+const createField = asyncHandler(async (req, res) => {
+  const field = await taxonomyService.createField(req.body, req.user, req);
+  res.status(201).json({ success: true, field });
+});
+
+const updateField = asyncHandler(async (req, res) => {
+  const field = await taxonomyService.updateField(parsePositiveInt(req.params.fieldId, 'fieldId'), req.body, req.user, req);
+  res.json({ success: true, field });
+});
+
+const deleteField = asyncHandler(async (req, res) => {
+  const mode = req.query.mode === 'permanent' ? 'permanent' : 'archive';
+  const includeChildren = req.query.includeChildren !== 'false';
+  const retentionDays = req.query.retentionDays ? Number(req.query.retentionDays) : null;
+  const result = await taxonomyService.deleteField(
+    parsePositiveInt(req.params.fieldId, 'fieldId'),
+    req.user,
+    req,
+    { mode, includeChildren, retentionDays },
+  );
+  res.json({ success: true, ...result });
+});
+
+const createSubject = asyncHandler(async (req, res) => {
+  const subject = await taxonomyService.createSubject(
+    parsePositiveInt(req.params.fieldId, 'fieldId'),
+    req.body,
+    req.user,
+    req,
+  );
+  res.status(201).json({ success: true, subject });
+});
+
+const updateSubject = asyncHandler(async (req, res) => {
+  const subject = await taxonomyService.updateSubject(
+    parsePositiveInt(req.params.subjectId, 'subjectId'),
+    req.body,
+    req.user,
+    req,
+  );
+  res.json({ success: true, subject });
+});
+
+const deleteSubject = asyncHandler(async (req, res) => {
+  const mode = req.query.mode === 'permanent' ? 'permanent' : 'archive';
+  const includeChildren = req.query.includeChildren !== 'false';
+  const retentionDays = req.query.retentionDays ? Number(req.query.retentionDays) : null;
+  const result = await taxonomyService.deleteSubject(
+    parsePositiveInt(req.params.subjectId, 'subjectId'),
+    req.user,
+    req,
+    { mode, includeChildren, retentionDays },
+  );
+  res.json({ success: true, ...result });
+});
+
 const getOfficialExams = asyncHandler(async (req, res) => {
   const exams = await examService.listOfficialExams(req.user);
   res.json({ success: true, exams });
@@ -109,6 +165,12 @@ const getMyReportCards = asyncHandler(async (req, res) => {
 
 module.exports = {
   getTaxonomy,
+  createField,
+  updateField,
+  deleteField,
+  createSubject,
+  updateSubject,
+  deleteSubject,
   getOfficialExams,
   getUpcomingExams,
   registerForExam,

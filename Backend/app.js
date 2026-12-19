@@ -13,6 +13,7 @@ const questionRoutes = require('./routes/questionRoutes');
 const gradingRoutes = require('./routes/gradingRoutes');
 const ticketRoutes = require('./routes/ticketRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
+const archiveRoutes = require('./routes/archiveRoutes');
 
 function createApp() {
   const app = express();
@@ -53,6 +54,7 @@ function createApp() {
   app.use('/api/grading', gradingRoutes);
   app.use('/api/tickets', ticketRoutes);
   app.use('/api/notifications', notificationRoutes);
+  app.use('/api/archive', archiveRoutes);
 
   app.use(notFound);
   app.use(errorHandler);

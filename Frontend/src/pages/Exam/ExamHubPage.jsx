@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BellRing, BookOpen, Calendar, CheckCircle2, Clock, Play, SlidersHorizontal, Sparkles, Users } from 'lucide-react';
+import { BellRing, BookOpen, Calendar, CheckCircle2, Clock, Play, RotateCcw, SlidersHorizontal, Sparkles, Users } from 'lucide-react';
 import AppShell from '../../components/layout/AppShell';
 import { emitNotificationsUpdated } from '../../components/common/NotificationBell';
 import { useAuth } from '../../context/AuthContext';
@@ -181,7 +181,18 @@ export default function ExamHubPage() {
 
           {currentField && (
             <div className="space-y-2.5">
-              <label className="text-sm font-bold block">{t('exam.select_subjects')}</label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-sm font-bold block">{t('exam.select_subjects')}</label>
+                {selectedSubjectIds.length < currentField.subjects.length && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSubjectIds(currentField.subjects.map((s) => s.id))}
+                    className="text-xs font-semibold text-[var(--primary)] hover:underline cursor-pointer"
+                  >
+                    {t('select_all')}
+                  </button>
+                )}
+              </div>
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {currentField.subjects.map((subj) => {
                   const checked = selectedSubjectIds.includes(subj.id);
@@ -262,6 +273,17 @@ export default function ExamHubPage() {
                   </button>
                 );
               })}
+
+              {selectedDifficulties.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedDifficulties([])}
+                  className="glass-button !py-1.5 !px-3 text-xs whitespace-nowrap !border-red-500/35 !text-red-500 !bg-red-500/10"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>{t('clear_filter')}</span>
+                </button>
+              )}
 
               <label className="flex items-center gap-2 text-xs ms-3 cursor-pointer">
                 <input

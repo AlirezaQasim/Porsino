@@ -61,6 +61,14 @@ function errorHandler(err, req, res, _next) {
     });
   }
 
+  if (err && (err.code === 'P2000' || err.code === 'P2023')) {
+    return res.status(400).json({
+      success: false,
+      code: 'VALIDATION_ERROR',
+      message: 'Invalid or oversized input value.',
+    });
+  }
+
   if (err && (err.name === 'JsonWebTokenError' || err.name === 'TokenExpiredError')) {
     return res.status(401).json({
       success: false,
@@ -74,6 +82,14 @@ function errorHandler(err, req, res, _next) {
       success: false,
       code: 'INVALID_JSON',
       message: 'Malformed JSON request body.',
+    });
+  }
+
+  if (err && err.type === 'entity.too.large') {
+    return res.status(413).json({
+      success: false,
+      code: 'PAYLOAD_TOO_LARGE',
+      message: 'Request payload exceeds the 2MB limit.',
     });
   }
 

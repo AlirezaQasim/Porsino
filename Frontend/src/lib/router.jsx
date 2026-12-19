@@ -8,14 +8,23 @@ const normalizePath = (path) => {
   return path.startsWith('/') ? path : `/${path}`;
 };
 
+const readCurrentLocation = () => {
+  if (typeof window === 'undefined') return '/';
+  return `${window.location.pathname || '/'}${window.location.search || ''}`;
+};
+
+const splitLocation = (raw) => {
+  const idx = raw.indexOf('?');
+  if (idx === -1) return { pathname: raw || '/', search: '' };
+  return { pathname: raw.slice(0, idx) || '/', search: raw.slice(idx) };
+};
+
 export function RouterProvider({ children }) {
-  const [path, setPath] = useState(() => {
-    return typeof window !== 'undefined' ? window.location.pathname || '/' : '/';
-  });
+  const [location, setLocation] = useState(readCurrentLocation);
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
-    const handlePopState = () => setPath(window.location.pathname || '/');
+    const handlePopState = () => setLocation(readCurrentLocation());
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
@@ -24,18 +33,18 @@ export function RouterProvider({ children }) {
     const navigate = (nextPath) => {
       const normalized = normalizePath(nextPath);
       if (typeof window !== 'undefined') window.history.pushState({}, '', normalized);
-      setPath(normalized);
+      setLocation(normalized);
     };
 
-    return { path, navigate };
-  }, [path]);
+    return { location, navigate };
+  }, [location]);
 
   return <RouterContext.Provider value={value}>{children}</RouterContext.Provider>;
 }
 
 export function useLocation() {
   const context = useContext(RouterContext);
-  return { pathname: context?.path || '/' };
+  return splitLocation(context?.location || '/');
 }
 
 export function useNavigate() {

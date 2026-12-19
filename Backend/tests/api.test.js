@@ -7,6 +7,8 @@ const questionService = require('../services/questionService');
 const examService = require('../services/examService');
 const gradingService = require('../services/gradingService');
 const ticketService = require('../services/ticketService');
+const taxonomyService = require('../services/taxonomyService');
+const archiveService = require('../services/archiveService');
 
 async function withServer(fn) {
   const app = createApp();
@@ -283,6 +285,198 @@ test('examService.syncAttemptBatch emits explicit PostgreSQL casts in raw SQL', 
     assert.match(capturedSql, /::text/);
     assert.match(capturedSql, /::boolean/);
     assert.match(capturedSql, /::timestamp\(3\)/);
+  } finally {
+    restores.reverse().forEach((fn) => fn());
+  }
+});
+
+test('taxonomyService enforces permissions and unique field code on createField/createSubject', async () => {
+  const restores = [];
+  try {
+    const lockedDesigner = { id: 2, isAdmin: false, fieldId: 1 };
+    await assert.rejects(
+      () => taxonomyService.createField({ code: '1290', nameFa: 'هوش مصنوعی', nameEn: 'AI' }, lockedDesigner, {}),
+      (err) => err.statusCode === 403 && err.code === 'FIELD_SCOPE_DENIED',
+    );
+
+    patchMethod(prisma.field, 'findUnique', async ({ where }) => (where.code ? { id: 9 } : null), restores);
+    const admin = { id: 1, isAdmin: true, fieldId: null };
+    await assert.rejects(
+      () => taxonomyService.createField({ code: '1277', nameFa: 'تکراری', nameEn: 'Dup' }, admin, {}),
+      (err) => err.statusCode === 409 && err.code === 'FIELD_CODE_EXISTS',
+    );
+
+    patchMethod(prisma.field, 'findUnique', async () => ({ id: 2 }), restores);
+    await assert.rejects(
+      () => taxonomyService.createSubject(2, { nameFa: 'درس جدید', coefficient: 2 }, lockedDesigner, {}),
+      (err) => err.statusCode === 403 && err.code === 'FIELD_SCOPE_DENIED',
+    );
+  } finally {
+    restores.reverse().forEach((fn) => fn());
+  }
+});
+
+test('archive retention window clamps to 7..14 days and enforces non-admin RBAC delete limits', async () => {
+  const winLow = archiveService.computeArchiveWindow(2);
+  const winHigh = archiveService.computeArchiveWindow(30);
+  const winMid = archiveService.computeArchiveWindow(10);
+  assert.equal(winLow.retentionDays, 7);
+  assert.equal(winHigh.retentionDays, 14);
+  assert.equal(winMid.retentionDays, 10);
+
+  const restores = [];
+  try {
+    const designer = { id: 2, isAdmin: false, fieldId: 1 };
+    const unrestrictedDesigner = { id: 2, isAdmin: false, fieldId: null };
+    const admin = { id: 1, isAdmin: true, fieldId: null };
+
+    // Non-admin cannot physically delete active records directly
+    await assert.rejects(
+      () => questionService.archiveOrDeleteQuestion(10, designer, {}, { mode: 'permanent' }),
+      (err) => err.statusCode === 403 && err.code === 'ADMIN_ONLY_PHYSICAL_DELETE',
+    );
+    await assert.rejects(
+      () => questionService.bulkDeleteQuestions({ year: 1403, mode: 'permanent' }, designer, {}),
+      (err) => err.statusCode === 403 && err.code === 'ADMIN_ONLY_PHYSICAL_DELETE',
+    );
+    await assert.rejects(
+      () => taxonomyService.deleteField(1, unrestrictedDesigner, {}, { mode: 'permanent' }),
+      (err) => err.statusCode === 403 && err.code === 'ADMIN_ONLY_PHYSICAL_DELETE',
+    );
+
+    // Non-admin cannot physically delete from archive while retention window is active
+    patchMethod(
+      prisma.question,
+      'findUnique',
+      async () => ({
+        id: 10,
+        fieldId: 1,
+        archivedAt: new Date(),
+        purgeAfter: new Date(Date.now() + 5 * 86400_000),
+        _count: { attemptAnswers: 0, examQuestions: 0 },
+      }),
+      restores,
+    );
+    await assert.rejects(
+      () => archiveService.physicallyDeleteArchivedItem('question', 10, designer, {}),
+      (err) => err.statusCode === 403 && err.code === 'RETENTION_ACTIVE',
+    );
+
+    // Admin can physically delete even before retention expires
+    let deletedCalled = false;
+    patchMethod(
+      prisma.question,
+      'delete',
+      async () => {
+        deletedCalled = true;
+        return { id: 10 };
+      },
+      restores,
+    );
+    patchMethod(prisma.securityAuditLog, 'create', async () => ({ id: 1 }), restores);
+    const adminRes = await archiveService.physicallyDeleteArchivedItem('question', 10, admin, {});
+    assert.equal(adminRes.deleted, true);
+    assert.equal(deletedCalled, true);
+
+    // Non-admin CAN delete from archive once purgeAfter <= now (expired)
+    deletedCalled = false;
+    patchMethod(
+      prisma.question,
+      'findUnique',
+      async () => ({
+        id: 10,
+        fieldId: 1,
+        archivedAt: new Date(Date.now() - 15 * 86400_000),
+        purgeAfter: new Date(Date.now() - 1000),
+        _count: { attemptAnswers: 0, examQuestions: 0 },
+      }),
+      restores,
+    );
+    const designerRes = await archiveService.physicallyDeleteArchivedItem('question', 10, designer, {});
+    assert.equal(designerRes.deleted, true);
+    assert.equal(deletedCalled, true);
+  } finally {
+    restores.reverse().forEach((fn) => fn());
+  }
+});
+
+test('taxonomyService permanent delete blocks in-use field/subject and questionService bulkDelete splits delete vs archive', async () => {
+  const restores = [];
+  try {
+    const admin = { id: 1, isAdmin: true, fieldId: null };
+    patchMethod(
+      prisma.field,
+      'findUnique',
+      async () => ({
+        id: 1,
+        code: '1277',
+        _count: { exams: 1, users: 2 },
+        questions: [],
+        questionGroups: [],
+        subjects: [],
+      }),
+      restores,
+    );
+    await assert.rejects(
+      () => taxonomyService.deleteField(1, admin, {}, { mode: 'permanent' }),
+      (err) => err.statusCode === 409 && err.code === 'FIELD_IN_USE',
+    );
+
+    patchMethod(
+      prisma.subject,
+      'findUnique',
+      async () => ({ id: 3, fieldId: 1, _count: { questions: 4 } }),
+      restores,
+    );
+    await assert.rejects(
+      () => taxonomyService.deleteSubject(3, admin, {}, { mode: 'permanent' }),
+      (err) => err.statusCode === 409 && err.code === 'SUBJECT_IN_USE',
+    );
+
+    await assert.rejects(
+      () => questionService.bulkDeleteQuestions({}, admin, {}),
+      (err) => err.statusCode === 400 && err.code === 'SELECTOR_REQUIRED',
+    );
+
+    let deletedIds = [];
+    let archivedIds = [];
+    patchMethod(
+      prisma.question,
+      'findMany',
+      async () => [
+        { id: 11, _count: { attemptAnswers: 0, examQuestions: 0 } },
+        { id: 12, _count: { attemptAnswers: 1, examQuestions: 1 } },
+      ],
+      restores,
+    );
+    patchMethod(
+      prisma.question,
+      'deleteMany',
+      async ({ where }) => {
+        deletedIds = where.id.in;
+        return { count: deletedIds.length };
+      },
+      restores,
+    );
+    patchMethod(
+      prisma.question,
+      'updateMany',
+      async ({ where }) => {
+        archivedIds = where.id.in;
+        return { count: archivedIds.length };
+      },
+      restores,
+    );
+    patchMethod(prisma, '$transaction', async (ops) => Promise.all(ops), restores);
+    patchMethod(prisma.securityAuditLog, 'create', async () => ({ id: 1 }), restores);
+
+    const bulkRes = await questionService.bulkDeleteQuestions({ year: 1403, mode: 'permanent' }, admin, {});
+    assert.deepEqual(
+      { matchedCount: bulkRes.matchedCount, deletedCount: bulkRes.deletedCount, archivedCount: bulkRes.archivedCount },
+      { matchedCount: 2, deletedCount: 1, archivedCount: 1 },
+    );
+    assert.deepEqual(deletedIds, [11]);
+    assert.deepEqual(archivedIds, [12]);
   } finally {
     restores.reverse().forEach((fn) => fn());
   }

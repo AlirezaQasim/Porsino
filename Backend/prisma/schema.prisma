@@ -105,6 +105,10 @@ model User {
   gradedAttempts    ExamAttempt[]      @relation("AttemptGrader")
   examRegistrations ExamRegistration[]
   notifications     Notification[]
+  archivedFields    Field[]            @relation("FieldArchiver")
+  archivedSubjects  Subject[]          @relation("SubjectArchiver")
+  archivedGroups    QuestionGroup[]    @relation("QuestionGroupArchiver")
+  archivedQuestions Question[]         @relation("QuestionArchiver")
   tickets           SupportTicket[]    @relation("TicketAuthor")
   assignedTickets   SupportTicket[]    @relation("TicketAssignee")
   ticketMessages    TicketMessage[]
@@ -238,15 +242,21 @@ model Field {
   nameEn        String
   descriptionFa String?
   descriptionEn String?
-  isActive      Boolean  @default(true)
-  createdAt     DateTime @default(now())
+  isActive      Boolean   @default(true)
+  archivedAt    DateTime?
+  purgeAfter    DateTime?
+  archivedById  Int?
+  createdAt     DateTime  @default(now())
 
+  archivedBy     User?              @relation("FieldArchiver", fields: [archivedById], references: [id], onDelete: SetNull)
   users          User[]
   subjects       Subject[]
   questionGroups QuestionGroup[]
   questions      Question[]
   exams          Exam[]
   registrations  ExamRegistration[]
+
+  @@index([archivedAt, purgeAfter])
 }
 
 model QuestionGroup {
@@ -263,15 +273,20 @@ model QuestionGroup {
   examDateLabelEn String?
   examDate        DateTime?
   isActive        Boolean   @default(true)
+  archivedAt      DateTime?
+  purgeAfter      DateTime?
+  archivedById    Int?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  field     Field      @relation(fields: [fieldId], references: [id], onDelete: Restrict)
-  createdBy User?      @relation("QuestionGroupAuthor", fields: [createdById], references: [id], onDelete: SetNull)
-  questions Question[]
-  exams     Exam[]
+  field      Field      @relation(fields: [fieldId], references: [id], onDelete: Restrict)
+  createdBy  User?      @relation("QuestionGroupAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+  archivedBy User?      @relation("QuestionGroupArchiver", fields: [archivedById], references: [id], onDelete: SetNull)
+  questions  Question[]
+  exams      Exam[]
 
   @@index([fieldId, year])
+  @@index([archivedAt, purgeAfter])
 }
 
 model Subject {
@@ -282,15 +297,20 @@ model Subject {
   nameEn               String
   coefficient          Int     @default(1)
   defaultQuestionCount Int     @default(15)
-  sortOrder            Int     @default(0)
-  isActive             Boolean @default(true)
+  sortOrder            Int       @default(0)
+  isActive             Boolean   @default(true)
+  archivedAt           DateTime?
+  purgeAfter           DateTime?
+  archivedById         Int?
 
-  field     Field      @relation(fields: [fieldId], references: [id], onDelete: Cascade)
-  topics    Topic[]
-  questions Question[]
+  field      Field      @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+  archivedBy User?      @relation("SubjectArchiver", fields: [archivedById], references: [id], onDelete: SetNull)
+  topics     Topic[]
+  questions  Question[]
 
   @@unique([fieldId, slug])
   @@index([fieldId, sortOrder])
+  @@index([archivedAt, purgeAfter])
 }
 
 model Topic {
@@ -333,6 +353,9 @@ model Question {
   year           Int
   sourceRef      String?
   status         QuestionStatus @default(PUBLISHED)
+  archivedAt     DateTime?
+  purgeAfter     DateTime?
+  archivedById   Int?
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
 
@@ -341,6 +364,7 @@ model Question {
   topic          Topic?          @relation(fields: [topicId], references: [id], onDelete: SetNull)
   group          QuestionGroup?  @relation(fields: [groupId], references: [id], onDelete: SetNull)
   createdBy      User?           @relation("QuestionAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+  archivedBy     User?           @relation("QuestionArchiver", fields: [archivedById], references: [id], onDelete: SetNull)
   examQuestions  ExamQuestion[]
   attemptAnswers AttemptAnswer[]
   tickets        SupportTicket[]
@@ -348,6 +372,7 @@ model Question {
   @@index([fieldId, subjectId, difficulty, status])
   @@index([groupId])
   @@index([year])
+  @@index([archivedAt, purgeAfter])
 }
 
 model Exam {

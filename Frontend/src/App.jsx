@@ -15,6 +15,8 @@ import ExamHubPage from './pages/Exam/ExamHubPage';
 import ExamRunnerPage from './pages/Exam/ExamRunnerPage';
 import ReportCardPage from './pages/Exam/ReportCardPage';
 import QuestionBankPage from './pages/Questions/QuestionBankPage';
+import QuestionDesignPage from './pages/Questions/QuestionDesignPage';
+import ArchivePage from './pages/Questions/ArchivePage';
 import GradingWorkspacePage from './pages/Grading/GradingWorkspacePage';
 import SupportTicketsPage from './pages/Support/SupportTicketsPage';
 import UsersManagementPage from './pages/Admin/UsersManagementPage';
@@ -77,6 +79,18 @@ const AppRoutes = () => {
       return (
         <ProtectedRoute requiredPermissions={['questions.view']}>
           <QuestionBankPage />
+        </ProtectedRoute>
+      );
+    case '/questions/design':
+      return (
+        <ProtectedRoute requiredPermissions={['questions.create', 'questions.update', 'questions.import', 'exams.create', 'exams.manage']}>
+          <QuestionDesignPage />
+        </ProtectedRoute>
+      );
+    case '/questions/archive':
+      return (
+        <ProtectedRoute requiredPermissions={['questions.view', 'questions.delete', 'exams.manage']}>
+          <ArchivePage />
         </ProtectedRoute>
       );
     case '/grading':

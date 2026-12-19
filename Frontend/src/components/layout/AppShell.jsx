@@ -4,12 +4,15 @@ import {
   BarChart3,
   BookOpenCheck,
   ClipboardCheck,
+  Database,
   FileCheck2,
   GraduationCap,
+  Archive,
   LayoutDashboard,
   LifeBuoy,
   LogOut,
   Menu as MenuIcon,
+  PenSquare,
   ScrollText,
   ShieldCheck,
   UserCog,
@@ -37,7 +40,7 @@ const ICON_MAP = {
 
 export default function AppShell({ title, children }) {
   const { t } = useTranslation();
-  const { user, logout } = useAuth();
+  const { user, logout, hasPermission } = useAuth();
   const { isRtl } = useTheme();
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -55,11 +58,87 @@ export default function AppShell({ title, children }) {
     navigate('/login');
   };
 
+  const canAuthorQuestions = Boolean(
+    user &&
+      (user.isAdmin ||
+        hasPermission('questions.create') ||
+        hasPermission('questions.update') ||
+        hasPermission('questions.import') ||
+        hasPermission('exams.create') ||
+        hasPermission('exams.manage')),
+  );
+
   const renderNavLinks = (onSelect) => (
     <nav className="space-y-1.5">
       {menus.map((item) => {
         const Icon = ICON_MAP[item.icon] || LayoutDashboard;
-        const active = pathname === item.route || (item.route !== '/dashboard' && pathname.startsWith(item.route));
+        const isQuestionsGroup = item.key === 'questions';
+        const active = isQuestionsGroup
+          ? pathname === '/questions' || pathname.startsWith('/questions/')
+          : pathname === item.route || (item.route !== '/dashboard' && pathname.startsWith(item.route));
+
+        if (isQuestionsGroup) {
+          const bankActive = pathname === '/questions';
+          const designActive = pathname === '/questions/design';
+          const archiveActive = pathname === '/questions/archive';
+          return (
+            <div key={item.key} className="space-y-1">
+              <Link
+                to="/questions"
+                onClick={onSelect}
+                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
+                  active
+                    ? 'bg-[var(--primary-soft)] text-[var(--primary)] border border-[var(--primary)]/30 shadow-sm'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--glass-bg-hover)]'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="truncate">{isRtl ? item.labelFa : item.labelEn}</span>
+              </Link>
+              <div className="ms-5 ps-3 border-s border-[var(--glass-border-strong)] space-y-1 py-0.5">
+                <Link
+                  to="/questions"
+                  onClick={onSelect}
+                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                    bankActive
+                      ? 'bg-[var(--primary-soft)] text-[var(--primary)] font-semibold'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--glass-bg-hover)]'
+                  }`}
+                >
+                  <Database className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{t('menu.questions_bank')}</span>
+                </Link>
+                {canAuthorQuestions && (
+                  <Link
+                    to="/questions/design"
+                    onClick={onSelect}
+                    className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                      designActive
+                        ? 'bg-[var(--primary-soft)] text-[var(--primary)] font-semibold'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--glass-bg-hover)]'
+                    }`}
+                  >
+                    <PenSquare className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{t('menu.questions_design')}</span>
+                  </Link>
+                )}
+                <Link
+                  to="/questions/archive"
+                  onClick={onSelect}
+                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                    archiveActive
+                      ? 'bg-amber-500/15 text-amber-500 font-semibold'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--glass-bg-hover)]'
+                  }`}
+                >
+                  <Archive className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{t('menu.questions_archive')}</span>
+                </Link>
+              </div>
+            </div>
+          );
+        }
+
         return (
           <Link
             key={item.key}

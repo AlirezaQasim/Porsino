@@ -226,9 +226,9 @@ async function createOfficialExam(data, actor, req) {
   if (data.questionGroupId) {
     const group = await prisma.questionGroup.findUnique({
       where: { id: data.questionGroupId },
-      select: { id: true, fieldId: true },
+      select: { id: true, fieldId: true, archivedAt: true },
     });
-    if (!group) {
+    if (!group || group.archivedAt) {
       throw new AppError(404, 'GROUP_NOT_FOUND', 'Question group not found.');
     }
     if (group.fieldId !== Number(data.fieldId)) {
@@ -239,12 +239,12 @@ async function createOfficialExam(data, actor, req) {
   let questions = [];
   if (data.questionIds && data.questionIds.length > 0) {
     questions = await prisma.question.findMany({
-      where: { id: { in: data.questionIds }, fieldId: Number(data.fieldId), status: 'PUBLISHED' },
+      where: { id: { in: data.questionIds }, fieldId: Number(data.fieldId), status: 'PUBLISHED', archivedAt: null },
       select: { id: true },
     });
   } else if (data.questionGroupId) {
     questions = await prisma.question.findMany({
-      where: { groupId: data.questionGroupId, fieldId: Number(data.fieldId), status: 'PUBLISHED' },
+      where: { groupId: data.questionGroupId, fieldId: Number(data.fieldId), status: 'PUBLISHED', archivedAt: null },
       orderBy: { id: 'asc' },
       select: { id: true },
     });
@@ -382,6 +382,7 @@ async function startCustomExam(params, userOrId) {
     fieldId: params.fieldId,
     subjectId: { in: params.subjectIds },
     status: 'PUBLISHED',
+    archivedAt: null,
     ...(params.includeShortAnswer ? {} : { type: 'MCQ' }),
     ...(params.topicIds && params.topicIds.length > 0 ? { topicId: { in: params.topicIds } } : {}),
     ...(params.difficulties && params.difficulties.length > 0 ? { difficulty: { in: params.difficulties } } : {}),

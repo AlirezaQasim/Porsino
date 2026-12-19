@@ -4,6 +4,12 @@ const { AppError } = require('../middleware/errorMiddleware');
 const { questionBodySchema } = require('../validators/examValidators');
 const { logAudit } = require('../utils/audit');
 const { parseOptionalPositiveInt } = require('../utils/params');
+const {
+  computeArchiveWindow,
+  archiveQuestionGroup,
+  archiveQuestion,
+  physicallyDeleteArchivedItem,
+} = require('./archiveService');
 
 function parseCsvLine(line) {
   const result = [];
@@ -102,7 +108,7 @@ async function assertGroupMatchesField(groupId, fieldId) {
 }
 
 async function listQuestionGroups(query = {}, user = null) {
-  const where = {};
+  const where = { archivedAt: null };
   const fieldId = resolveEffectiveFieldId(query.fieldId, user);
   if (fieldId) where.fieldId = fieldId;
   const year = parseOptionalPositiveInt(query.year);
@@ -115,7 +121,7 @@ async function listQuestionGroups(query = {}, user = null) {
     include: {
       field: { select: { id: true, code: true, slug: true, nameFa: true, nameEn: true } },
       createdBy: { select: { id: true, username: true, fullName: true } },
-      _count: { select: { questions: true, exams: true } },
+      _count: { select: { questions: { where: { archivedAt: null } }, exams: true } },
     },
   });
 }
@@ -171,10 +177,20 @@ async function updateQuestionGroup(groupId, data, user, req) {
   if (!user.isAdmin && user.fieldId && existing.fieldId !== Number(user.fieldId)) {
     throw new AppError(403, 'FIELD_SCOPE_DENIED', 'You cannot modify question groups from another field.');
   }
+  if (data.fieldId !== undefined) {
+    if (!user.isAdmin && user.fieldId && Number(data.fieldId) !== Number(user.fieldId)) {
+      throw new AppError(403, 'FIELD_SCOPE_DENIED', 'You cannot move a question group to another field.');
+    }
+    const targetField = await prisma.field.findUnique({ where: { id: Number(data.fieldId) }, select: { id: true } });
+    if (!targetField) {
+      throw new AppError(404, 'FIELD_NOT_FOUND', 'Target field not found.');
+    }
+  }
 
   const updated = await prisma.questionGroup.update({
     where: { id: groupId },
     data: {
+      ...(data.fieldId !== undefined ? { fieldId: Number(data.fieldId) } : {}),
       ...(data.titleFa !== undefined ? { titleFa: data.titleFa } : {}),
       ...(data.titleEn !== undefined ? { titleEn: data.titleEn } : {}),
       ...(data.descriptionFa !== undefined ? { descriptionFa: data.descriptionFa } : {}),
@@ -202,9 +218,34 @@ async function updateQuestionGroup(groupId, data, user, req) {
   return updated;
 }
 
+async function deleteQuestionGroup(
+  groupId,
+  user,
+  { mode = 'archive', deleteQuestions = false, retentionDays = null } = {},
+  req,
+) {
+  if (mode === 'permanent') {
+    if (!user?.isAdmin) {
+      throw new AppError(
+        403,
+        'ADMIN_ONLY_PHYSICAL_DELETE',
+        'Only system administrators can physically delete active question groups. Please archive first.',
+      );
+    }
+    return physicallyDeleteArchivedItem('group', groupId, user, req);
+  }
+
+  return archiveQuestionGroup(
+    groupId,
+    user,
+    { includeChildren: deleteQuestions, retentionDays },
+    req,
+  );
+}
+
 async function listQuestions(query = {}, user = null) {
   const page = Math.max(1, Number(query.page || 1));
-  const limit = Math.min(50, Math.max(1, Number(query.limit || 20)));
+  const limit = Math.min(100, Math.max(1, Number(query.limit || 50)));
   const where = {};
 
   const effectiveFieldId = resolveEffectiveFieldId(query.fieldId, user);
@@ -225,7 +266,12 @@ async function listQuestions(query = {}, user = null) {
   const year = parseOptionalPositiveInt(query.year);
   if (year) where.year = year;
   if (query.type) where.type = query.type;
-  if (query.status) where.status = query.status;
+  if (query.status) {
+    where.status = query.status;
+  } else if (query.excludeArchived === 'true') {
+    where.status = { not: 'ARCHIVED' };
+    where.archivedAt = null;
+  }
   if (query.search) {
     where.OR = [
       { textFa: { contains: query.search, mode: 'insensitive' } },
@@ -261,6 +307,25 @@ async function listQuestions(query = {}, user = null) {
   ]);
 
   return { total, page, limit, items };
+}
+
+async function getQuestionById(questionId, user = null) {
+  const question = await prisma.question.findUnique({
+    where: { id: questionId },
+    include: {
+      field: { select: { id: true, code: true, nameFa: true, nameEn: true } },
+      subject: { select: { id: true, nameFa: true, nameEn: true } },
+      topic: { select: { id: true, nameFa: true, nameEn: true } },
+      group: { select: { id: true, titleFa: true, titleEn: true, year: true, examDateLabelFa: true, examDateLabelEn: true } },
+    },
+  });
+  if (!question) {
+    throw new AppError(404, 'QUESTION_NOT_FOUND', 'Question not found.');
+  }
+  if (user && !user.isAdmin && user.fieldId && question.fieldId !== Number(user.fieldId)) {
+    throw new AppError(403, 'FIELD_SCOPE_DENIED', 'You cannot access questions from another field.');
+  }
+  return question;
 }
 
 async function createQuestion(data, actor, req) {
@@ -318,6 +383,16 @@ async function updateQuestion(questionId, data, actor, req) {
   if (data.groupId) {
     await assertGroupMatchesField(data.groupId, targetFieldId);
   }
+  if (data.subjectId !== undefined || data.fieldId !== undefined) {
+    const targetSubjectId = data.subjectId !== undefined ? Number(data.subjectId) : existing.subjectId;
+    const subj = await prisma.subject.findUnique({
+      where: { id: targetSubjectId },
+      select: { id: true, fieldId: true },
+    });
+    if (!subj || subj.fieldId !== targetFieldId) {
+      throw new AppError(400, 'SUBJECT_FIELD_MISMATCH', 'Selected subject does not belong to the selected field.');
+    }
+  }
 
   const updated = await prisma.question.update({
     where: { id: questionId },
@@ -341,45 +416,26 @@ async function updateQuestion(questionId, data, actor, req) {
   return updated;
 }
 
-async function archiveOrDeleteQuestion(questionId, actor, req) {
-  const actorId = typeof actor === 'object' ? actor.id : actor;
+async function archiveOrDeleteQuestion(
+  questionId,
+  actor,
+  req,
+  { mode = 'archive', retentionDays = null } = {},
+) {
   const user = typeof actor === 'object' ? actor : null;
 
-  const existing = await prisma.question.findUnique({
-    where: { id: questionId },
-    include: { _count: { select: { attemptAnswers: true, examQuestions: true } } },
-  });
-  if (!existing) {
-    throw new AppError(404, 'QUESTION_NOT_FOUND', 'Question not found.');
-  }
-  if (user && !user.isAdmin && user.fieldId && existing.fieldId !== Number(user.fieldId)) {
-    throw new AppError(403, 'FIELD_SCOPE_DENIED', 'You cannot archive or delete questions from another field.');
-  }
-
-  if (existing._count.attemptAnswers > 0 || existing._count.examQuestions > 0) {
-    const archived = await prisma.question.update({
-      where: { id: questionId },
-      data: { status: 'ARCHIVED' },
-    });
-    await logAudit({
-      actorId,
-      action: 'QUESTION_ARCHIVED',
-      targetType: 'Question',
-      targetId: questionId,
-      req,
-    });
-    return { archived: true, question: archived };
+  if (mode === 'permanent') {
+    if (!user?.isAdmin) {
+      throw new AppError(
+        403,
+        'ADMIN_ONLY_PHYSICAL_DELETE',
+        'Only system administrators can physically delete active questions. Please archive first.',
+      );
+    }
+    return physicallyDeleteArchivedItem('question', questionId, user, req);
   }
 
-  await prisma.question.delete({ where: { id: questionId } });
-  await logAudit({
-    actorId,
-    action: 'QUESTION_DELETED',
-    targetType: 'Question',
-    targetId: questionId,
-    req,
-  });
-  return { deleted: true };
+  return archiveQuestion(questionId, user, { retentionDays }, req);
 }
 
 async function bulkImportQuestions(
@@ -433,13 +489,136 @@ async function bulkImportQuestions(
   return { importedCount: created.length };
 }
 
+async function bulkDeleteQuestions(
+  { questionIds, groupId, fieldId, year, onlyArchived = false, mode = 'archive', retentionDays = null },
+  actor,
+  req,
+) {
+  const actorId = typeof actor === 'object' ? actor.id : actor;
+  const user = typeof actor === 'object' ? actor : null;
+
+  if (mode === 'permanent' && !user?.isAdmin) {
+    throw new AppError(
+      403,
+      'ADMIN_ONLY_PHYSICAL_DELETE',
+      'Only system administrators can physically delete questions in bulk. Please archive them first.',
+    );
+  }
+
+  const where = {};
+  if (user && !user.isAdmin && user.fieldId) {
+    where.fieldId = Number(user.fieldId);
+  } else if (fieldId) {
+    where.fieldId = Number(fieldId);
+  }
+
+  if (questionIds && questionIds.length > 0) {
+    where.id = { in: questionIds.map(Number) };
+  }
+  if (groupId === 'none') {
+    where.groupId = null;
+  } else if (groupId) {
+    where.groupId = Number(groupId);
+  }
+  if (year) {
+    where.year = Number(year);
+  }
+  if (onlyArchived) {
+    where.status = 'ARCHIVED';
+  } else if (mode === 'archive') {
+    where.archivedAt = null;
+  }
+
+  if (
+    !where.id &&
+    where.groupId === undefined &&
+    !where.year &&
+    !onlyArchived
+  ) {
+    throw new AppError(400, 'SELECTOR_REQUIRED', 'Specify questionIds, groupId, year, or onlyArchived.');
+  }
+
+  const matched = await prisma.question.findMany({
+    where,
+    include: { _count: { select: { attemptAnswers: true, examQuestions: true } } },
+  });
+
+  if (matched.length === 0) {
+    return { matchedCount: 0, deletedCount: 0, archivedCount: 0 };
+  }
+
+  const win = computeArchiveWindow(retentionDays);
+  let deletableIds = [];
+  let archivableIds = [];
+
+  if (mode === 'permanent') {
+    for (const q of matched) {
+      if (q._count.attemptAnswers === 0 && q._count.examQuestions === 0) {
+        deletableIds.push(q.id);
+      } else {
+        archivableIds.push(q.id);
+      }
+    }
+  } else {
+    archivableIds = matched.map((q) => q.id);
+  }
+
+  await prisma.$transaction([
+    ...(deletableIds.length > 0
+      ? [prisma.question.deleteMany({ where: { id: { in: deletableIds } } })]
+      : []),
+    ...(archivableIds.length > 0
+      ? [
+          prisma.question.updateMany({
+            where: { id: { in: archivableIds } },
+            data: {
+              status: 'ARCHIVED',
+              archivedAt: win.archivedAt,
+              purgeAfter: win.purgeAfter,
+              archivedById: actorId,
+            },
+          }),
+        ]
+      : []),
+  ]);
+
+  await logAudit({
+    actorId,
+    action: mode === 'permanent' ? 'QUESTIONS_BULK_DELETED' : 'QUESTIONS_BULK_ARCHIVED',
+    targetType: 'Question',
+    targetId: `batch:${matched.length}`,
+    req,
+    metadata: {
+      mode,
+      groupId: groupId ?? null,
+      fieldId: where.fieldId ?? null,
+      year: year ?? null,
+      onlyArchived,
+      retentionDays: win.retentionDays,
+      deletedCount: deletableIds.length,
+      archivedCount: archivableIds.length,
+    },
+  });
+
+  return {
+    matchedCount: matched.length,
+    deletedCount: deletableIds.length,
+    archivedCount: archivableIds.length,
+    retentionDays: win.retentionDays,
+    purgeAfter: win.purgeAfter,
+  };
+}
+
 module.exports = {
   listQuestionGroups,
   createQuestionGroup,
   updateQuestionGroup,
+  deleteQuestionGroup,
   listQuestions,
+  getQuestionById,
   createQuestion,
   updateQuestion,
   archiveOrDeleteQuestion,
   bulkImportQuestions,
+  bulkDeleteQuestions,
 };

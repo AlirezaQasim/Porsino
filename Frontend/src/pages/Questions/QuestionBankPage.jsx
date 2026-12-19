@@ -1,63 +1,76 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Archive, Calendar, FileSpreadsheet, FolderPlus, Layers, Plus, Sparkles } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  FileSpreadsheet,
+  FolderCog,
+  LayoutGrid,
+  Layers,
+  List,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
 import AppShell from '../../components/layout/AppShell';
+import GlassModal from '../../components/common/GlassModal';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/themecontext';
+import { Link, useNavigate } from '../../lib/router';
 import { apiRequest } from '../../services/api';
+import { translateApiError } from '../../utils/errorMessages';
+import { formatFieldLabel } from './questionUtils';
 
 export default function QuestionBankPage() {
   const { t } = useTranslation();
   const { user, hasPermission } = useAuth();
   const { isRtl } = useTheme();
+  const navigate = useNavigate();
 
   const [fields, setFields] = useState([]);
   const [groups, setGroups] = useState([]);
   const [questions, setQuestions] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
   const [selectedIds, setSelectedIds] = useState([]);
+  const [collapsedBuckets, setCollapsedBuckets] = useState({});
 
-  const [filterField, setFilterField] = useState(user && !user.isAdmin && user.fieldId ? String(user.fieldId) : '');
+  const isFieldLocked = Boolean(user && !user.isAdmin && user.fieldId);
+  const [filterField, setFilterField] = useState(isFieldLocked ? String(user.fieldId) : '');
   const [filterGroup, setFilterGroup] = useState('');
   const [filterYear, setFilterYear] = useState('');
+  const [filterStatus, setFilterStatus] = useState('ACTIVE'); // 'ACTIVE' | 'ALL' | 'PUBLISHED' | 'DRAFT' | 'ARCHIVED'
   const [search, setSearch] = useState('');
+  const [viewMode, setViewMode] = useState('grouped'); // 'grouped' | 'flat'
 
-  const [showAdd, setShowAdd] = useState(false);
-  const [showGroupForm, setShowGroupForm] = useState(false);
-  const [showImport, setShowImport] = useState(false);
+  // Modals
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleteMode, setDeleteMode] = useState('archive'); // 'archive' | 'permanent'
+  const [deleteStep, setDeleteStep] = useState(1); // 1 or 2 (irreversible warning)
+  const [deleteRetentionDays, setDeleteRetentionDays] = useState(14);
+  const [deleteError, setDeleteError] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [showCleanupModal, setShowCleanupModal] = useState(false);
+  const [cleanupMode, setCleanupMode] = useState('year'); // 'selected' | 'year' | 'group' | 'archived'
+  const [cleanupAction, setCleanupAction] = useState('archive'); // 'archive' | 'permanent'
+  const [cleanupRetentionDays, setCleanupRetentionDays] = useState(14);
+  const [cleanupYear, setCleanupYear] = useState('1403');
+  const [cleanupGroupId, setCleanupGroupId] = useState('');
+  const [cleanupFieldId, setCleanupFieldId] = useState('');
+  const [cleanupBusy, setCleanupBusy] = useState(false);
+  const [cleanupError, setCleanupError] = useState('');
+
   const [showExamModal, setShowExamModal] = useState(false);
-
-  const [groupForm, setGroupForm] = useState({
-    fieldId: user?.fieldId ? String(user.fieldId) : '',
-    titleFa: '',
-    titleEn: '',
-    year: 1405,
-    examDateLabelFa: '',
-    examDateLabelEn: '',
-  });
-
-  const [form, setForm] = useState({
-    fieldId: user?.fieldId ? String(user.fieldId) : '',
-    subjectId: '',
-    groupId: '',
-    type: 'MCQ',
-    textFa: '',
-    optionA: '',
-    optionB: '',
-    optionC: '',
-    optionD: '',
-    correctOption: 'A',
-    explanationFa: '',
-    difficulty: 'MEDIUM',
-    year: 1405,
-    sourceRef: '',
-  });
-
-  const [importText, setImportText] = useState('');
-  const [importGroupId, setImportGroupId] = useState('');
+  const [examBusy, setExamBusy] = useState(false);
+  const [examError, setExamError] = useState('');
   const [examForm, setExamForm] = useState({
     titleFa: '',
     titleEn: '',
     questionGroupId: '',
+    fieldId: '',
     durationMinutes: 45,
     negativeRatio: 3,
     examDateLabelFa: '',
@@ -65,8 +78,15 @@ export default function QuestionBankPage() {
     preRegistrationOpen: true,
   });
 
+  const [loading, setLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [error, setError] = useState('');
+
+  const loadTaxonomy = useCallback(() => {
+    apiRequest('/api/exams/taxonomy')
+      .then((res) => setFields(res.fields || []))
+      .catch(() => {});
+  }, []);
 
   const loadGroups = useCallback(() => {
     const params = new URLSearchParams();
@@ -77,44 +97,36 @@ export default function QuestionBankPage() {
   }, [filterField]);
 
   const loadQuestions = useCallback(() => {
+    setLoading(true);
     const params = new URLSearchParams();
+    params.set('limit', '100');
     if (filterField) params.set('fieldId', filterField);
     if (filterGroup) params.set('groupId', filterGroup);
     if (filterYear.trim()) params.set('year', filterYear.trim());
     if (search.trim()) params.set('search', search.trim());
+    if (filterStatus === 'ACTIVE') {
+      params.set('excludeArchived', 'true');
+    } else if (filterStatus !== 'ALL') {
+      params.set('status', filterStatus);
+    }
+
     apiRequest(`/api/questions?${params.toString()}`)
-      .then((res) => setQuestions(res.items || []))
-      .catch((err) => setError(err.message));
-  }, [filterField, filterGroup, filterYear, search]);
+      .then((res) => {
+        setQuestions(res.items || []);
+        setTotalCount(Number(res.total || 0));
+      })
+      .catch((err) => setError(translateApiError(err, t)))
+      .finally(() => setLoading(false));
+  }, [filterField, filterGroup, filterYear, filterStatus, search]);
 
   useEffect(() => {
-    apiRequest('/api/exams/taxonomy')
-      .then((res) => {
-        const list = res.fields || [];
-        setFields(list);
-        const preferredField =
-          (!user?.isAdmin && user?.fieldId && list.find((f) => f.id === Number(user.fieldId))) || list[0];
-        if (preferredField) {
-          setForm((prev) => ({
-            ...prev,
-            fieldId: prev.fieldId || String(preferredField.id),
-            subjectId: prev.subjectId || String(preferredField.subjects[0]?.id || ''),
-          }));
-          setGroupForm((prev) => ({
-            ...prev,
-            fieldId: prev.fieldId || String(preferredField.id),
-          }));
-        }
-      })
-      .catch(() => {});
-  }, [user]);
+    loadTaxonomy();
+  }, [loadTaxonomy]);
 
   useEffect(() => {
     if (user && !user.isAdmin && user.fieldId) {
-      const fid = String(user.fieldId);
-      setFilterField(fid);
-      setGroupForm((prev) => ({ ...prev, fieldId: fid }));
-      setForm((prev) => ({ ...prev, fieldId: fid }));
+      setFilterField(String(user.fieldId));
+      setCleanupFieldId(String(user.fieldId));
     }
   }, [user]);
 
@@ -126,98 +138,184 @@ export default function QuestionBankPage() {
     loadQuestions();
   }, [loadQuestions]);
 
-  const isFieldLocked = Boolean(user && !user.isAdmin && user.fieldId);
   const availableFields = isFieldLocked
     ? fields.filter((f) => f.id === Number(user.fieldId))
     : fields;
-  const activeFieldObj = availableFields.find((f) => f.id === Number(form.fieldId)) || availableFields[0];
 
-  const handleCreateGroup = async (e) => {
-    e.preventDefault();
+  const selectedFieldObj = filterField
+    ? availableFields.find((f) => String(f.id) === String(filterField))
+    : null;
+  const selectedGroupObj = filterGroup && filterGroup !== 'none'
+    ? groups.find((g) => String(g.id) === String(filterGroup))
+    : null;
+
+  const hasActiveFilters = Boolean(
+    (!isFieldLocked && filterField) ||
+      filterGroup ||
+      filterYear.trim() ||
+      filterStatus !== 'ACTIVE' ||
+      search.trim(),
+  );
+
+  const clearAllFilters = () => {
+    if (!isFieldLocked) setFilterField('');
+    setFilterGroup('');
+    setFilterYear('');
+    setFilterStatus('ACTIVE');
+    setSearch('');
+  };
+
+  // Group visible questions by Field + Group (so the bank feels structured and clean)
+  const questionBuckets = useMemo(() => {
+    const map = new Map();
+    for (const q of questions) {
+      const fId = q.field?.id || 0;
+      const gId = q.group?.id || 0;
+      const key = `${fId}:${gId}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          field: q.field,
+          group: q.group,
+          items: [],
+          years: new Set(),
+        });
+      }
+      const bucket = map.get(key);
+      bucket.items.push(q);
+      if (q.year) bucket.years.add(q.year);
+    }
+    return Array.from(map.values()).sort((a, b) => {
+      const fDiff = (a.field?.id || 0) - (b.field?.id || 0);
+      if (fDiff !== 0) return fDiff;
+      return (b.group?.year || 0) - (a.group?.year || 0);
+    });
+  }, [questions]);
+
+  const toggleSelectAllVisible = () => {
+    const visibleIds = questions.map((q) => q.id);
+    const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
+    if (allSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+    }
+  };
+
+  const handleConfirmDeleteSingle = async () => {
+    if (!deleteTarget || deleteBusy) return;
+    if (deleteMode === 'permanent' && user?.isAdmin && deleteStep === 1) {
+      setDeleteStep(2);
+      return;
+    }
+    setDeleteBusy(true);
+    setDeleteError('');
     setError('');
     setStatusMsg('');
     try {
-      const res = await apiRequest('/api/questions/groups', {
+      const qs =
+        deleteMode === 'permanent'
+          ? 'mode=permanent'
+          : `mode=archive&retentionDays=${deleteRetentionDays}`;
+      await apiRequest(`/api/questions/${deleteTarget.id}?${qs}`, { method: 'DELETE' });
+      setDeleteTarget(null);
+      setDeleteStep(1);
+      setSelectedIds((prev) => prev.filter((id) => id !== deleteTarget.id));
+      setStatusMsg(
+        deleteMode === 'permanent'
+          ? `✓ ${t('archive.purged_ok')}`
+          : `✓ ${t('archive.archived_ok', { days: deleteRetentionDays })}`,
+      );
+      loadQuestions();
+      loadGroups();
+      loadTaxonomy();
+    } catch (err) {
+      setDeleteError(translateApiError(err, t));
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
+  const openCleanupModal = (preset = {}) => {
+    setCleanupError('');
+    setCleanupAction('archive');
+    setCleanupMode(preset.mode || (selectedIds.length > 0 ? 'selected' : 'year'));
+    if (preset.year) setCleanupYear(String(preset.year));
+    if (preset.groupId !== undefined) setCleanupGroupId(String(preset.groupId));
+    setCleanupFieldId(isFieldLocked ? String(user.fieldId) : preset.fieldId !== undefined ? String(preset.fieldId) : filterField || '');
+    setShowCleanupModal(true);
+  };
+
+  const handleRunBulkCleanup = async (e) => {
+    e.preventDefault();
+    if (cleanupBusy) return;
+    setCleanupError('');
+    setError('');
+    setStatusMsg('');
+
+    const payload = {
+      mode: user?.isAdmin ? cleanupAction : 'archive',
+      retentionDays: Number(cleanupRetentionDays) || 14,
+    };
+    if (cleanupFieldId) payload.fieldId = Number(cleanupFieldId);
+
+    if (cleanupMode === 'selected') {
+      if (selectedIds.length === 0) return;
+      payload.questionIds = selectedIds;
+    } else if (cleanupMode === 'year') {
+      const y = Number(cleanupYear);
+      if (!Number.isInteger(y) || y < 1370 || y > 1420) {
+        setCleanupError(t('errors.INVALID_ID'));
+        return;
+      }
+      payload.year = y;
+    } else if (cleanupMode === 'group') {
+      if (!cleanupGroupId) {
+        setCleanupError(t('questions.group_label'));
+        return;
+      }
+      payload.groupId = cleanupGroupId === 'none' ? 'none' : Number(cleanupGroupId);
+    } else if (cleanupMode === 'archived') {
+      payload.onlyArchived = true;
+    }
+
+    setCleanupBusy(true);
+    try {
+      const res = await apiRequest('/api/questions/bulk-delete', {
         method: 'POST',
-        body: {
-          ...groupForm,
-          fieldId: Number(groupForm.fieldId || availableFields[0]?.id),
-          year: Number(groupForm.year),
-        },
+        body: payload,
       });
-      setShowGroupForm(false);
-      setGroupForm((prev) => ({ ...prev, titleFa: '', titleEn: '', examDateLabelFa: '', examDateLabelEn: '' }));
-      setStatusMsg(`✓ ${isRtl ? res.group.titleFa : res.group.titleEn}`);
-      loadGroups();
-    } catch (err) {
-      setError(err.message);
-    }
-  };
-
-  const handleCreateQuestion = async (e) => {
-    e.preventDefault();
-    setError('');
-    setStatusMsg('');
-    try {
-      await apiRequest('/api/questions', {
-        method: 'POST',
-        body: {
-          ...form,
-          fieldId: Number(form.fieldId),
-          subjectId: Number(form.subjectId),
-          groupId: form.groupId ? Number(form.groupId) : null,
-          year: Number(form.year),
-        },
-      });
-      setShowAdd(false);
-      setStatusMsg('✓ ' + t('save'));
+      setShowCleanupModal(false);
+      setSelectedIds([]);
+      setStatusMsg(
+        payload.mode === 'archive'
+          ? `✓ ${t('archive.bulk_archived_ok', {
+              count: res.archivedCount,
+              days: res.retentionDays || cleanupRetentionDays,
+            })}`
+          : `✓ ${t('questions.cleanup_result', {
+              matched: res.matchedCount,
+              deleted: res.deletedCount,
+              archived: res.archivedCount,
+            })}`,
+      );
       loadQuestions();
       loadGroups();
+      loadTaxonomy();
     } catch (err) {
-      setError(err.message);
-    }
-  };
-
-  const handleBulkImport = async (e) => {
-    e.preventDefault();
-    setError('');
-    setStatusMsg('');
-    try {
-      const trimmed = importText.trim();
-      const targetGroupId = importGroupId ? Number(importGroupId) : null;
-      const body = trimmed.startsWith('[')
-        ? { questions: JSON.parse(trimmed), defaultGroupId: targetGroupId }
-        : {
-            csvText: trimmed,
-            defaultFieldId: Number(form.fieldId) || undefined,
-            defaultSubjectId: Number(form.subjectId) || undefined,
-            defaultGroupId: targetGroupId,
-          };
-      const res = await apiRequest('/api/questions/bulk-import', { method: 'POST', body });
-      setShowImport(false);
-      setImportText('');
-      setStatusMsg(`✓ ${res.importedCount}`);
-      loadQuestions();
-      loadGroups();
-    } catch (err) {
-      setError(err.message);
-    }
-  };
-
-  const handleArchive = async (id) => {
-    try {
-      await apiRequest(`/api/questions/${id}`, { method: 'DELETE' });
-      loadQuestions();
-    } catch (err) {
-      setError(err.message);
+      setCleanupError(translateApiError(err, t));
+    } finally {
+      setCleanupBusy(false);
     }
   };
 
   const openExamFromGroup = (group) => {
+    setExamError('');
     setExamForm({
       titleFa: group.titleFa,
       titleEn: group.titleEn,
       questionGroupId: String(group.id),
+      fieldId: String(group.field?.id || group.fieldId || filterField || ''),
       durationMinutes: 45,
       negativeRatio: 3,
       examDateLabelFa: group.examDateLabelFa || '',
@@ -227,13 +325,32 @@ export default function QuestionBankPage() {
     setShowExamModal(true);
   };
 
+  const openExamFromSelected = () => {
+    setExamError('');
+    const firstSelected = questions.find((q) => selectedIds.includes(q.id));
+    setExamForm({
+      titleFa: '',
+      titleEn: '',
+      questionGroupId: '',
+      fieldId: String(firstSelected?.field?.id || filterField || availableFields[0]?.id || ''),
+      durationMinutes: 45,
+      negativeRatio: 3,
+      examDateLabelFa: '',
+      examDateLabelEn: '',
+      preRegistrationOpen: true,
+    });
+    setShowExamModal(true);
+  };
+
   const handleCreateOfficialExam = async (e) => {
     e.preventDefault();
-    setError('');
+    if (examBusy) return;
+    setExamError('');
     setStatusMsg('');
+    setExamBusy(true);
     try {
       const groupObj = groups.find((g) => g.id === Number(examForm.questionGroupId));
-      const fieldId = Number(groupObj?.fieldId || filterField || form.fieldId || availableFields[0]?.id);
+      const fieldId = Number(examForm.fieldId || groupObj?.fieldId || filterField || availableFields[0]?.id);
       await apiRequest('/api/exams/official', {
         method: 'POST',
         body: {
@@ -241,7 +358,7 @@ export default function QuestionBankPage() {
           titleEn: examForm.titleEn,
           fieldId,
           questionGroupId: examForm.questionGroupId ? Number(examForm.questionGroupId) : null,
-          questionIds: selectedIds,
+          questionIds: examForm.questionGroupId ? [] : selectedIds,
           durationMinutes: Number(examForm.durationMinutes),
           negativeRatio: Number(examForm.negativeRatio),
           examDateLabelFa: examForm.examDateLabelFa || null,
@@ -255,210 +372,417 @@ export default function QuestionBankPage() {
       setStatusMsg('✓ ' + t('exam.official_tab'));
       loadGroups();
     } catch (err) {
-      setError(err.message);
+      setExamError(translateApiError(err, t));
+    } finally {
+      setExamBusy(false);
     }
   };
 
-  return (
-    <AppShell title={t('questions.title')}>
-      {/* Question Groups / Exam Cohorts Bar */}
-      <div className="glass-panel p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-bold text-sm sm:text-base flex items-center gap-2">
-            <Layers className="w-4 h-4 text-[var(--primary)]" />
-            <span>{t('questions.groups_title')}</span>
-          </h2>
-          {hasPermission('questions.create') && (
+  const canCreate = hasPermission('questions.create');
+  const canUpdate = hasPermission('questions.update');
+  const canDelete = hasPermission('questions.delete');
+  const canImport = hasPermission('questions.import');
+  const canCreateExam = hasPermission('exams.create');
+  const canManageStructure =
+    canCreate || canUpdate || canCreateExam || hasPermission('exams.manage');
+
+  const renderQuestionRow = (q) => {
+    const checked = selectedIds.includes(q.id);
+    return (
+      <div
+        key={q.id}
+        className={`glass-card-subtle p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3 ${
+          checked ? 'ring-1 ring-[var(--primary)] bg-[var(--primary-soft)]' : ''
+        }`}
+      >
+        <div className="flex items-start gap-3 min-w-0">
+          <input
+            type="checkbox"
+            checked={checked}
+            onChange={() =>
+              setSelectedIds((prev) =>
+                prev.includes(q.id) ? prev.filter((x) => x !== q.id) : [...prev, q.id],
+              )
+            }
+            className="mt-1.5 shrink-0 accent-[var(--primary)]"
+          />
+          <div className="space-y-1.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="glass-badge">#{q.id}</span>
+              <span className="glass-badge !bg-teal-500/10 !text-[var(--primary)]">
+                {isRtl ? q.subject?.nameFa : q.subject?.nameEn}
+              </span>
+              {viewMode === 'flat' && q.group && (
+                <span className="glass-badge !bg-amber-500/15 !text-amber-400">
+                  {isRtl ? q.group.examDateLabelFa || q.group.titleFa : q.group.examDateLabelEn || q.group.titleEn}
+                </span>
+              )}
+              {viewMode === 'flat' && q.field?.code && (
+                <span className="text-[11px] px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-400">
+                  #{q.field.code}
+                </span>
+              )}
+              <span className="text-[var(--text-muted)]">
+                {t(`exam.${q.difficulty}`)} • {q.year} • {q.type}
+              </span>
+              <span
+                className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+                  q.status === 'ARCHIVED'
+                    ? 'bg-red-500/15 text-red-400'
+                    : q.status === 'DRAFT'
+                      ? 'bg-amber-500/15 text-amber-400'
+                      : 'bg-emerald-500/15 text-emerald-500'
+                }`}
+              >
+                {q.status}
+              </span>
+            </div>
+            <p className="text-sm font-medium whitespace-pre-line">{isRtl ? q.textFa : q.textEn || q.textFa}</p>
+            {q.correctOption && (
+              <div className="text-xs text-emerald-500">
+                {t('report.correct_answer')}: {q.correctOption}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0 self-end sm:self-start">
+          {canUpdate && (
             <button
               type="button"
-              onClick={() => setShowGroupForm((s) => !s)}
-              className="glass-button !py-1.5 !px-3 text-xs"
+              onClick={() => navigate(`/questions/design?edit=${q.id}`)}
+              className="glass-button !py-1.5 !px-3 text-xs whitespace-nowrap"
             >
-              <FolderPlus className="w-3.5 h-3.5 text-[var(--primary)]" />
-              <span>{t('questions.create_group')}</span>
+              <Pencil className="w-3.5 h-3.5 text-[var(--primary)]" />
+              <span>{t('edit')}</span>
             </button>
           )}
-        </div>
-
-        <div className="flex gap-2 overflow-x-auto pb-1">
-          <button
-            type="button"
-            onClick={() => setFilterGroup('')}
-            className={`glass-button !py-1.5 !px-3 text-xs shrink-0 ${filterGroup === '' ? 'primary' : ''}`}
-          >
-            {t('questions.all_groups')}
-          </button>
-          {groups.map((g) => {
-            const active = filterGroup === String(g.id);
-            return (
-              <div
-                key={g.id}
-                className={`glass-card-subtle px-3 py-2 flex items-center gap-2.5 shrink-0 cursor-pointer transition-all ${
-                  active ? 'ring-2 ring-[var(--primary)] bg-[var(--primary-soft)]' : ''
-                }`}
-                onClick={() => setFilterGroup(String(g.id))}
-              >
-                <div className="space-y-0.5">
-                  <div className="text-xs font-bold whitespace-nowrap">{isRtl ? g.titleFa : g.titleEn}</div>
-                  <div className="text-[10px] text-[var(--text-muted)] flex items-center gap-2">
-                    <Calendar className="w-3 h-3" />
-                    <span>{isRtl ? g.examDateLabelFa || g.year : g.examDateLabelEn || g.year}</span>
-                    <span>• {g._count?.questions || 0} {t('exam.questions_unit')}</span>
-                    {g.field?.code && <span>• #{g.field.code}</span>}
-                  </div>
-                </div>
-                {hasPermission('exams.create') && (g._count?.questions || 0) > 0 && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openExamFromGroup(g);
-                    }}
-                    title={t('questions.create_exam_from_group')}
-                    className="glass-button !p-1.5 text-[var(--primary)]"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        {showGroupForm && (
-          <form onSubmit={handleCreateGroup} className="glass-card-subtle p-4 space-y-3 mt-2">
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              <select
-                className="glass-input"
-                value={groupForm.fieldId}
-                onChange={(e) => setGroupForm({ ...groupForm, fieldId: e.target.value })}
-                disabled={isFieldLocked}
-              >
-                {availableFields.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {isRtl ? f.nameFa : f.nameEn}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="number"
-                className="glass-input"
-                placeholder={t('questions.year')}
-                value={groupForm.year}
-                onChange={(e) => setGroupForm({ ...groupForm, year: e.target.value })}
-                required
-              />
-              <input
-                className="glass-input"
-                placeholder={t('questions.date_label_fa')}
-                value={groupForm.examDateLabelFa}
-                onChange={(e) => setGroupForm({ ...groupForm, examDateLabelFa: e.target.value })}
-              />
-              <input
-                className="glass-input"
-                placeholder="عنوان فارسی گروه (مثلاً آزمون ارشد ۱۴۰۵ — مهندسی IT)"
-                value={groupForm.titleFa}
-                onChange={(e) => setGroupForm({ ...groupForm, titleFa: e.target.value })}
-                required
-              />
-              <input
-                className="glass-input"
-                dir="ltr"
-                placeholder="English Title (e.g. M.Sc. 1405 IT Exam)"
-                value={groupForm.titleEn}
-                onChange={(e) => setGroupForm({ ...groupForm, titleEn: e.target.value })}
-                required
-              />
-              <input
-                className="glass-input"
-                dir="ltr"
-                placeholder={t('questions.date_label_en')}
-                value={groupForm.examDateLabelEn}
-                onChange={(e) => setGroupForm({ ...groupForm, examDateLabelEn: e.target.value })}
-              />
-            </div>
-            <div className="flex gap-2">
-              <button type="submit" className="glass-button primary !py-2">
-                {t('save')}
-              </button>
-              <button type="button" onClick={() => setShowGroupForm(false)} className="glass-button !py-2">
-                {t('cancel')}
-              </button>
-            </div>
-          </form>
-        )}
-      </div>
-
-      {/* Filter & Actions Toolbar */}
-      <div className="glass-panel p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            className="glass-input !w-auto"
-            value={filterField}
-            onChange={(e) => {
-              setFilterField(e.target.value);
-              setFilterGroup('');
-            }}
-            disabled={isFieldLocked}
-          >
-            {!isFieldLocked && <option value="">{t('exam.select_field')}</option>}
-            {availableFields.map((f) => (
-              <option key={f.id} value={f.id}>
-                {isRtl ? f.nameFa : f.nameEn}
-              </option>
-            ))}
-          </select>
-
-          <input
-            type="number"
-            className="glass-input !w-28"
-            placeholder={t('questions.year')}
-            value={filterYear}
-            onChange={(e) => setFilterYear(e.target.value)}
-          />
-
-          <input
-            type="text"
-            className="glass-input !w-48 sm:!w-64"
-            placeholder={t('search')}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          {hasPermission('questions.create') && (
-            <button type="button" onClick={() => setShowAdd((s) => !s)} className="glass-button primary !py-2">
-              <Plus className="w-4 h-4" />
-              <span>{t('questions.add_question')}</span>
-            </button>
-          )}
-          {hasPermission('questions.import') && (
-            <button type="button" onClick={() => setShowImport((s) => !s)} className="glass-button !py-2">
-              <FileSpreadsheet className="w-4 h-4" />
-              <span>{t('questions.bulk_import')}</span>
-            </button>
-          )}
-          {hasPermission('exams.create') && selectedIds.length > 0 && (
+          {canDelete && (
             <button
               type="button"
               onClick={() => {
-                setExamForm((prev) => ({ ...prev, questionGroupId: filterGroup || '' }));
-                setShowExamModal((s) => !s);
+                setDeleteMode('archive');
+                setDeleteStep(1);
+                setDeleteError('');
+                setDeleteTarget(q);
               }}
-              className="glass-button primary !py-2"
+              className="glass-button !py-1.5 !px-3 text-xs whitespace-nowrap text-amber-500 hover:!border-amber-500/40"
             >
-              <Sparkles className="w-4 h-4" />
-              <span>
-                {t('questions.create_exam')} ({selectedIds.length})
-              </span>
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{user?.isAdmin ? t('delete') : t('archive.send_to_archive')}</span>
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const allVisibleSelected =
+    questions.length > 0 && questions.every((q) => selectedIds.includes(q.id));
+
+  return (
+    <AppShell title={t('menu.questions_bank')}>
+      {/* Clean Quick Navigation Header */}
+      <div className="glass-panel p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 text-sm">
+          <Layers className="w-4 h-4 text-[var(--primary)]" />
+          <span className="font-bold">{t('menu.questions_bank')}</span>
+          <span className="glass-badge text-xs">
+            {totalCount} {t('exam.questions_unit')}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {canCreate && (
+            <Link to="/questions/design" className="glass-button primary !py-2 !px-3.5 text-xs whitespace-nowrap">
+              <Plus className="w-4 h-4" />
+              <span>{t('questions.go_design')}</span>
+            </Link>
+          )}
+          {canImport && (
+            <Link
+              to="/questions/design?tab=import"
+              className="glass-button !py-2 !px-3 text-xs whitespace-nowrap"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-sky-400" />
+              <span>{t('questions.tab_import')}</span>
+            </Link>
+          )}
+          {canManageStructure && (
+            <Link
+              to="/questions/design?tab=structure"
+              className="glass-button !py-2 !px-3 text-xs whitespace-nowrap"
+            >
+              <FolderCog className="w-3.5 h-3.5 text-amber-400" />
+              <span>{t('questions.tab_structure')}</span>
+            </Link>
+          )}
+          {canDelete && (
+            <button
+              type="button"
+              onClick={() => openCleanupModal()}
+              className="glass-button !py-2 !px-3 text-xs whitespace-nowrap text-red-500 !border-red-500/35 !bg-red-500/10 hover:!bg-red-500/15"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{t('questions.bulk_cleanup')}</span>
             </button>
           )}
         </div>
       </div>
 
+      {/* Filters Toolbar */}
+      <div className="glass-panel p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              className="glass-input !w-auto !py-2 text-xs sm:text-sm"
+              value={filterField}
+              onChange={(e) => {
+                setFilterField(e.target.value);
+                setFilterGroup('');
+              }}
+              disabled={isFieldLocked}
+            >
+              {!isFieldLocked && <option value="">{t('questions.all_fields')}</option>}
+              {availableFields.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {formatFieldLabel(f, isRtl)}
+                </option>
+              ))}
+            </select>
+
+            <select
+              className="glass-input !w-auto !py-2 text-xs sm:text-sm"
+              value={filterGroup}
+              onChange={(e) => setFilterGroup(e.target.value)}
+            >
+              <option value="">{t('questions.all_groups')}</option>
+              <option value="none">{t('questions.ungrouped')}</option>
+              {groups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {isRtl ? g.titleFa : g.titleEn} ({g.year})
+                </option>
+              ))}
+            </select>
+
+            <div className="relative">
+              <input
+                type="number"
+                min="1370"
+                max="1420"
+                className={`glass-input !w-32 !py-2 text-xs sm:text-sm [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
+                  filterYear ? '!pe-8' : ''
+                }`}
+                placeholder={t('questions.year')}
+                value={filterYear}
+                onChange={(e) => setFilterYear(e.target.value)}
+              />
+              {filterYear && (
+                <button
+                  type="button"
+                  onClick={() => setFilterYear('')}
+                  aria-label={t('clear_filter')}
+                  className="absolute top-1/2 -translate-y-1/2 end-2 p-0.5 rounded-md text-[var(--text-muted)] hover:text-red-500 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <select
+              className="glass-input !w-auto !py-2 text-xs sm:text-sm"
+              value={filterStatus}
+              onChange={(e) => setFilterStatus(e.target.value)}
+            >
+              <option value="ACTIVE">{t('questions.status_active')}</option>
+              <option value="PUBLISHED">{t('questions.status_published')}</option>
+              <option value="DRAFT">{t('questions.status_draft')}</option>
+              <option value="ARCHIVED">{t('questions.status_archived')}</option>
+              <option value="ALL">{t('questions.status_all')}</option>
+            </select>
+
+            <div className="relative">
+              <input
+                type="text"
+                className={`glass-input !w-44 sm:!w-56 !py-2 text-xs sm:text-sm ${search ? '!pe-8' : ''}`}
+                placeholder={t('search')}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  aria-label={t('clear_filter')}
+                  className="absolute top-1/2 -translate-y-1/2 end-2.5 p-0.5 rounded-md text-[var(--text-muted)] hover:text-red-500 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearAllFilters}
+                className="glass-button !py-2 !px-3 text-xs whitespace-nowrap !border-red-500/35 !text-red-500 !bg-red-500/10 hover:!bg-red-500/15"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{t('clear_filters')}</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setViewMode('grouped')}
+              className={`glass-button !py-1.5 !px-2.5 text-xs ${viewMode === 'grouped' ? 'primary' : ''}`}
+              title={t('questions.grouped_view')}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{t('questions.grouped_view')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('flat')}
+              className={`glass-button !py-1.5 !px-2.5 text-xs ${viewMode === 'flat' ? 'primary' : ''}`}
+              title={t('questions.flat_view')}
+            >
+              <List className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{t('questions.flat_view')}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Active Filter Chips */}
+        {hasActiveFilters && (
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--glass-border-strong)] text-xs">
+            <span className="text-[var(--text-muted)]">{t('filters.active')}:</span>
+            {!isFieldLocked && filterField && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterField('');
+                  setFilterGroup('');
+                }}
+                className="glass-badge cursor-pointer hover:!border-red-500/40 hover:!text-red-500"
+              >
+                <span>
+                  {t('filters.field')}: {selectedFieldObj ? formatFieldLabel(selectedFieldObj, isRtl) : filterField}
+                </span>
+                <X className="w-3 h-3" />
+              </button>
+            )}
+            {filterGroup && (
+              <button
+                type="button"
+                onClick={() => setFilterGroup('')}
+                className="glass-badge !bg-amber-500/15 !text-amber-500 cursor-pointer hover:!border-red-500/40 hover:!text-red-500"
+              >
+                <span>
+                  {t('filters.group')}:{' '}
+                  {filterGroup === 'none'
+                    ? t('questions.ungrouped')
+                    : selectedGroupObj
+                      ? isRtl ? selectedGroupObj.titleFa : selectedGroupObj.titleEn
+                      : `#${filterGroup}`}
+                </span>
+                <X className="w-3 h-3" />
+              </button>
+            )}
+            {filterYear.trim() && (
+              <button
+                type="button"
+                onClick={() => setFilterYear('')}
+                className="glass-badge !bg-sky-500/15 !text-sky-400 cursor-pointer hover:!border-red-500/40 hover:!text-red-500"
+              >
+                <span>
+                  {t('filters.year')}: {filterYear.trim()}
+                </span>
+                <X className="w-3 h-3" />
+              </button>
+            )}
+            {filterStatus !== 'ACTIVE' && (
+              <button
+                type="button"
+                onClick={() => setFilterStatus('ACTIVE')}
+                className="glass-badge cursor-pointer hover:!border-red-500/40 hover:!text-red-500"
+              >
+                <span>
+                  {t('status')}: {filterStatus}
+                </span>
+                <X className="w-3 h-3" />
+              </button>
+            )}
+            {search.trim() && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                className="glass-badge cursor-pointer hover:!border-red-500/40 hover:!text-red-500"
+              >
+                <span>
+                  {t('filters.search')}: {search.trim()}
+                </span>
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Selection Bar */}
+        {questions.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--glass-border-strong)] text-xs">
+            <label className="flex items-center gap-2 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={allVisibleSelected}
+                onChange={toggleSelectAllVisible}
+                className="accent-[var(--primary)]"
+              />
+              <span>{t('questions.select_all_visible')}</span>
+            </label>
+
+            {selectedIds.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="glass-badge">{t('questions.selected_count', { count: selectedIds.length })}</span>
+                {canCreateExam && (
+                  <button
+                    type="button"
+                    onClick={openExamFromSelected}
+                    className="glass-button primary !py-1.5 !px-3 text-xs whitespace-nowrap"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{t('questions.create_exam')}</span>
+                  </button>
+                )}
+                {canDelete && (
+                  <button
+                    type="button"
+                    onClick={() => openCleanupModal({ mode: 'selected' })}
+                    className="glass-button !py-1.5 !px-3 text-xs whitespace-nowrap text-red-500 !border-red-500/35 !bg-red-500/10"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{t('questions.delete_selected')}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds([])}
+                  className="text-[var(--text-muted)] hover:text-[var(--text-main)] underline cursor-pointer"
+                >
+                  {t('questions.clear_selection')}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
       {error && (
-        <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-500 text-sm">{error}</div>
+        <div dir="auto" className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-500 text-sm">
+          {error}
+        </div>
       )}
       {statusMsg && (
         <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-500 text-sm">
@@ -466,189 +790,410 @@ export default function QuestionBankPage() {
         </div>
       )}
 
-      {showAdd && (
-        <form onSubmit={handleCreateQuestion} className="glass-panel-elevated p-5 space-y-4">
-          <h3 className="font-bold">{t('questions.add_question')}</h3>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
-            <select
-              className="glass-input"
-              value={form.fieldId}
-              disabled={isFieldLocked}
-              onChange={(e) => {
-                const next = availableFields.find((f) => f.id === Number(e.target.value));
-                setForm({ ...form, fieldId: e.target.value, subjectId: next?.subjects[0]?.id || '', groupId: '' });
+      {/* Question Listing (Grouped or Flat) */}
+      {loading ? (
+        <div className="glass-panel p-6 text-sm text-[var(--text-muted)]">{t('loading')}</div>
+      ) : questions.length === 0 ? (
+        <div className="glass-panel p-8 flex flex-col items-center gap-3 text-sm text-[var(--text-muted)]">
+          <span>{t('no_data')}</span>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="glass-button !py-1.5 !px-3 text-xs whitespace-nowrap !border-red-500/35 !text-red-500 !bg-red-500/10"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>{t('clear_filters')}</span>
+            </button>
+          )}
+        </div>
+      ) : viewMode === 'flat' ? (
+        <div className="glass-panel p-4 space-y-3">{questions.map(renderQuestionRow)}</div>
+      ) : (
+        <div className="space-y-4">
+          {questionBuckets.map((bucket) => {
+            const isCollapsed = Boolean(collapsedBuckets[bucket.key]);
+            const CollapseIcon = isCollapsed ? (isRtl ? ChevronLeft : ChevronRight) : ChevronDown;
+            const groupTitle = bucket.group
+              ? isRtl ? bucket.group.titleFa : bucket.group.titleEn
+              : t('questions.ungrouped');
+
+            return (
+              <div key={bucket.key} className="glass-panel p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--glass-border-strong)]">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCollapsedBuckets((prev) => ({ ...prev, [bucket.key]: !prev[bucket.key] }))
+                    }
+                    className="flex flex-wrap items-center gap-2 text-start cursor-pointer"
+                  >
+                    <CollapseIcon className="w-4 h-4 text-[var(--primary)] shrink-0" />
+                    <span className="font-bold text-sm sm:text-base">{groupTitle}</span>
+                    {bucket.field && (
+                      <span className="glass-badge !bg-sky-500/15 !text-sky-400 text-[11px]">
+                        {formatFieldLabel(bucket.field, isRtl)}
+                      </span>
+                    )}
+                    {bucket.group?.examDateLabelFa && (
+                      <span className="glass-badge !bg-amber-500/15 !text-amber-400 text-[11px]">
+                        {isRtl ? bucket.group.examDateLabelFa : bucket.group.examDateLabelEn || bucket.group.examDateLabelFa}
+                      </span>
+                    )}
+                    <span className="text-xs text-[var(--text-muted)]">
+                      ({bucket.items.length} {t('exam.questions_unit')})
+                    </span>
+                  </button>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {canCreateExam && bucket.group && (
+                      <button
+                        type="button"
+                        onClick={() => openExamFromGroup({ ...bucket.group, field: bucket.field })}
+                        className="glass-button !py-1.5 !px-2.5 text-xs whitespace-nowrap"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-[var(--primary)]" />
+                        <span>{t('questions.create_exam_from_group')}</span>
+                      </button>
+                    )}
+                    {canDelete && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openCleanupModal({
+                            mode: 'group',
+                            groupId: bucket.group ? String(bucket.group.id) : 'none',
+                            fieldId: bucket.field?.id ? String(bucket.field.id) : '',
+                          })
+                        }
+                        className="glass-button !py-1.5 !px-2.5 text-xs whitespace-nowrap text-red-500 hover:!border-red-500/40"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>{t('questions.cleanup_group')}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {!isCollapsed && <div className="space-y-2.5">{bucket.items.map(renderQuestionRow)}</div>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Single Question Multi-Stage Archive / Delete Modal */}
+      <GlassModal
+        open={Boolean(deleteTarget)}
+        title={
+          deleteStep === 2
+            ? t('archive.physical_delete_title')
+            : deleteMode === 'permanent'
+              ? t('archive.step_badge', { step: 1 })
+              : t('archive.archive_stage_title')
+        }
+        onClose={() => {
+          if (!deleteBusy) {
+            setDeleteTarget(null);
+            setDeleteStep(1);
+          }
+        }}
+      >
+        <div className="space-y-3">
+          {deleteError && (
+            <div dir="auto" className="p-2.5 rounded-xl bg-red-500/15 border border-red-500/30 text-red-500 text-xs">
+              {deleteError}
+            </div>
+          )}
+
+          {deleteStep === 2 ? (
+            <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/35 text-red-500 text-xs leading-relaxed">
+              {t('archive.physical_delete_desc')}
+            </div>
+          ) : (
+            <>
+              <p className="text-sm text-[var(--text-muted)]">
+                {t('questions.confirm_delete_question', { id: deleteTarget?.id || '' })}
+              </p>
+              <p className="text-xs text-[var(--text-soft)] leading-relaxed">
+                {t('archive.archive_stage_desc')}
+              </p>
+              {user?.isAdmin ? (
+                <div className="space-y-1">
+                  <label className="text-xs text-[var(--text-muted)]">{t('archive.action_mode')}</label>
+                  <select
+                    className="glass-input"
+                    value={deleteMode}
+                    onChange={(e) => {
+                      setDeleteMode(e.target.value);
+                      setDeleteStep(1);
+                    }}
+                  >
+                    <option value="archive">{t('archive.mode_archive')}</option>
+                    <option value="permanent">{t('archive.mode_permanent')}</option>
+                  </select>
+                </div>
+              ) : (
+                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-500">
+                  {t('archive.designer_rule_note')}
+                </div>
+              )}
+
+              {deleteMode === 'archive' && (
+                <div className="space-y-1">
+                  <label className="text-xs text-[var(--text-muted)]">{t('archive.retention_period')}</label>
+                  <select
+                    className="glass-input"
+                    value={deleteRetentionDays}
+                    onChange={(e) => setDeleteRetentionDays(Number(e.target.value))}
+                  >
+                    <option value={7}>{t('archive.days_option', { count: 7 })}</option>
+                    <option value={10}>{t('archive.days_option', { count: 10 })}</option>
+                    <option value={14}>{t('archive.days_option', { count: 14 })}</option>
+                  </select>
+                </div>
+              )}
+            </>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              disabled={deleteBusy}
+              onClick={() => {
+                setDeleteTarget(null);
+                setDeleteStep(1);
               }}
+              className="glass-button"
             >
-              {availableFields.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {isRtl ? f.nameFa : f.nameEn}
-                </option>
-              ))}
-            </select>
+              {t('cancel')}
+            </button>
+            <button
+              type="button"
+              disabled={deleteBusy}
+              onClick={handleConfirmDeleteSingle}
+              className={`glass-button ${
+                deleteMode === 'permanent'
+                  ? '!bg-red-600 !text-white !border-red-500 hover:!bg-red-700'
+                  : 'primary'
+              }`}
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>
+                {deleteStep === 2
+                  ? t('archive.confirm_permanent_btn')
+                  : deleteMode === 'permanent'
+                    ? t('archive.proceed_final_warning')
+                    : t('archive.send_to_archive')}
+              </span>
+            </button>
+          </div>
+        </div>
+      </GlassModal>
 
-            <select
-              className="glass-input"
-              value={form.subjectId}
-              onChange={(e) => setForm({ ...form, subjectId: e.target.value })}
-            >
-              {activeFieldObj?.subjects?.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {isRtl ? s.nameFa : s.nameEn}
-                </option>
-              ))}
-            </select>
+      {/* Bulk Cleanup / Delete Modal */}
+      <GlassModal
+        open={showCleanupModal}
+        title={t('questions.bulk_cleanup_title')}
+        onClose={() => {
+          if (!cleanupBusy) setShowCleanupModal(false);
+        }}
+      >
+        <form onSubmit={handleRunBulkCleanup} className="space-y-3">
+          <p className="text-xs text-[var(--text-muted)] leading-relaxed">{t('questions.bulk_cleanup_hint')}</p>
 
-            <select
-              className="glass-input"
-              value={form.groupId}
-              onChange={(e) => setForm({ ...form, groupId: e.target.value })}
+          {cleanupError && (
+            <div dir="auto" className="p-2.5 rounded-xl bg-red-500/15 border border-red-500/30 text-red-500 text-xs">
+              {cleanupError}
+            </div>
+          )}
+
+          {user?.isAdmin ? (
+            <div className="grid sm:grid-cols-2 gap-2">
+              <select
+                className="glass-input text-xs"
+                value={cleanupAction}
+                onChange={(e) => setCleanupAction(e.target.value)}
+              >
+                <option value="archive">{t('archive.mode_archive')}</option>
+                <option value="permanent">{t('archive.mode_permanent')}</option>
+              </select>
+              {cleanupAction === 'archive' && (
+                <select
+                  className="glass-input text-xs"
+                  value={cleanupRetentionDays}
+                  onChange={(e) => setCleanupRetentionDays(Number(e.target.value))}
+                >
+                  <option value={7}>{t('archive.days_option', { count: 7 })}</option>
+                  <option value={10}>{t('archive.days_option', { count: 10 })}</option>
+                  <option value={14}>{t('archive.days_option', { count: 14 })}</option>
+                </select>
+              )}
+            </div>
+          ) : (
+            <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-500">
+              {t('archive.designer_rule_note')}
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <button
+              type="button"
+              disabled={selectedIds.length === 0}
+              onClick={() => setCleanupMode('selected')}
+              className={`glass-button !py-2 text-xs ${cleanupMode === 'selected' ? 'primary' : ''}`}
             >
-              <option value="">{t('questions.ungrouped')}</option>
-              {groups
-                .filter((g) => !form.fieldId || g.fieldId === Number(form.fieldId))
-                .map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {isRtl ? g.titleFa : g.titleEn}
+              {t('questions.cleanup_mode_selected', { count: selectedIds.length })}
+            </button>
+            <button
+              type="button"
+              onClick={() => setCleanupMode('year')}
+              className={`glass-button !py-2 text-xs ${cleanupMode === 'year' ? 'primary' : ''}`}
+            >
+              {t('questions.cleanup_mode_year')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setCleanupMode('group')}
+              className={`glass-button !py-2 text-xs ${cleanupMode === 'group' ? 'primary' : ''}`}
+            >
+              {t('questions.cleanup_mode_group')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setCleanupMode('archived')}
+              className={`glass-button !py-2 text-xs ${cleanupMode === 'archived' ? 'primary' : ''}`}
+            >
+              {t('questions.cleanup_mode_archived')}
+            </button>
+          </div>
+
+          {!isFieldLocked && cleanupMode !== 'selected' && (
+            <div className="space-y-1">
+              <label className="text-xs text-[var(--text-muted)]">{t('filters.field')}</label>
+              <select
+                className="glass-input"
+                value={cleanupFieldId}
+                onChange={(e) => setCleanupFieldId(e.target.value)}
+              >
+                <option value="">{t('questions.all_fields')}</option>
+                {availableFields.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {formatFieldLabel(f, isRtl)}
                   </option>
                 ))}
-            </select>
+              </select>
+            </div>
+          )}
 
-            <select
-              className="glass-input"
-              value={form.difficulty}
-              onChange={(e) => setForm({ ...form, difficulty: e.target.value })}
+          {cleanupMode === 'year' && (
+            <div className="space-y-1">
+              <label className="text-xs text-[var(--text-muted)]">{t('questions.year')}</label>
+              <input
+                type="number"
+                min="1370"
+                max="1420"
+                className="glass-input"
+                value={cleanupYear}
+                onChange={(e) => setCleanupYear(e.target.value)}
+                required
+              />
+            </div>
+          )}
+
+          {cleanupMode === 'group' && (
+            <div className="space-y-1">
+              <label className="text-xs text-[var(--text-muted)]">{t('questions.group_label')}</label>
+              <select
+                className="glass-input"
+                value={cleanupGroupId}
+                onChange={(e) => setCleanupGroupId(e.target.value)}
+                required
+              >
+                <option value="">—</option>
+                <option value="none">{t('questions.ungrouped')}</option>
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {isRtl ? g.titleFa : g.titleEn} ({g.year})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              disabled={cleanupBusy}
+              onClick={() => setShowCleanupModal(false)}
+              className="glass-button"
             >
-              <option value="EASY">{t('exam.EASY')}</option>
-              <option value="MEDIUM">{t('exam.MEDIUM')}</option>
-              <option value="HARD">{t('exam.HARD')}</option>
-            </select>
+              {t('cancel')}
+            </button>
+            <button
+              type="submit"
+              disabled={cleanupBusy || (cleanupMode === 'selected' && selectedIds.length === 0)}
+              className="glass-button !bg-red-600 !text-white !border-red-500 hover:!bg-red-700"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>{t('questions.cleanup_confirm_btn')}</span>
+            </button>
+          </div>
+        </form>
+      </GlassModal>
 
+      {/* Create Official Exam Modal */}
+      <GlassModal
+        open={showExamModal}
+        title={t('questions.create_exam_from_group')}
+        onClose={() => {
+          if (!examBusy) setShowExamModal(false);
+        }}
+      >
+        <form onSubmit={handleCreateOfficialExam} className="space-y-3">
+          {examError && (
+            <div className="p-2.5 rounded-xl bg-red-500/15 border border-red-500/30 text-red-500 text-xs">
+              {examError}
+            </div>
+          )}
+          <input
+            className="glass-input"
+            placeholder="عنوان فارسی آزمون"
+            value={examForm.titleFa}
+            onChange={(e) => setExamForm({ ...examForm, titleFa: e.target.value })}
+            required
+          />
+          <input
+            dir="ltr"
+            className="glass-input"
+            placeholder="English Exam Title"
+            value={examForm.titleEn}
+            onChange={(e) => setExamForm({ ...examForm, titleEn: e.target.value })}
+            required
+          />
+          <div className="grid grid-cols-2 gap-2">
             <input
               type="number"
+              min="5"
+              max="300"
               className="glass-input"
-              placeholder={t('questions.year')}
-              value={form.year}
-              onChange={(e) => setForm({ ...form, year: e.target.value })}
-            />
-          </div>
-
-          <textarea
-            rows={3}
-            className="glass-input"
-            placeholder="صورت سوال..."
-            value={form.textFa}
-            onChange={(e) => setForm({ ...form, textFa: e.target.value })}
-            required
-          />
-
-          <div className="grid sm:grid-cols-2 gap-3">
-            <input className="glass-input" placeholder="Option A / گزینه الف" value={form.optionA} onChange={(e) => setForm({ ...form, optionA: e.target.value })} required />
-            <input className="glass-input" placeholder="Option B / گزینه ب" value={form.optionB} onChange={(e) => setForm({ ...form, optionB: e.target.value })} required />
-            <input className="glass-input" placeholder="Option C / گزینه ج" value={form.optionC} onChange={(e) => setForm({ ...form, optionC: e.target.value })} required />
-            <input className="glass-input" placeholder="Option D / گزینه د" value={form.optionD} onChange={(e) => setForm({ ...form, optionD: e.target.value })} required />
-          </div>
-
-          <div className="grid sm:grid-cols-3 gap-3">
-            <select
-              className="glass-input"
-              value={form.correctOption}
-              onChange={(e) => setForm({ ...form, correctOption: e.target.value })}
-            >
-              <option value="A">Key: A</option>
-              <option value="B">Key: B</option>
-              <option value="C">Key: C</option>
-              <option value="D">Key: D</option>
-            </select>
-            <input
-              className="glass-input sm:col-span-2"
-              placeholder={t('questions.source')}
-              value={form.sourceRef}
-              onChange={(e) => setForm({ ...form, sourceRef: e.target.value })}
-            />
-          </div>
-
-          <textarea
-            rows={2}
-            className="glass-input"
-            placeholder={t('report.explanation')}
-            value={form.explanationFa}
-            onChange={(e) => setForm({ ...form, explanationFa: e.target.value })}
-            required
-          />
-
-          <div className="flex gap-2">
-            <button type="submit" className="glass-button primary">
-              {t('save')}
-            </button>
-            <button type="button" onClick={() => setShowAdd(false)} className="glass-button">
-              {t('cancel')}
-            </button>
-          </div>
-        </form>
-      )}
-
-      {showImport && (
-        <form onSubmit={handleBulkImport} className="glass-panel-elevated p-5 space-y-3">
-          <h3 className="font-bold">{t('questions.bulk_import')}</h3>
-          <div className="grid sm:grid-cols-2 gap-3">
-            <select
-              className="glass-input"
-              value={importGroupId}
-              onChange={(e) => setImportGroupId(e.target.value)}
-            >
-              <option value="">{t('questions.ungrouped')}</option>
-              {groups.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {isRtl ? g.titleFa : g.titleEn}
-                </option>
-              ))}
-            </select>
-            <p className="text-xs text-[var(--text-muted)] self-center" dir="ltr">
-              JSON array OR CSV: textFa,optionA..D,correctOption,explanationFa,year
-            </p>
-          </div>
-          <textarea
-            rows={5}
-            dir="ltr"
-            className="glass-input font-mono text-xs"
-            value={importText}
-            onChange={(e) => setImportText(e.target.value)}
-            required
-          />
-          <div className="flex gap-2">
-            <button type="submit" className="glass-button primary">
-              {t('save')}
-            </button>
-            <button type="button" onClick={() => setShowImport(false)} className="glass-button">
-              {t('cancel')}
-            </button>
-          </div>
-        </form>
-      )}
-
-      {showExamModal && (
-        <form onSubmit={handleCreateOfficialExam} className="glass-panel-elevated p-5 space-y-3">
-          <h3 className="font-bold">
-            {examForm.questionGroupId && selectedIds.length === 0
-              ? t('questions.create_exam_from_group')
-              : t('questions.create_exam')}
-          </h3>
-          <div className="grid sm:grid-cols-2 gap-3">
-            <input
-              className="glass-input"
-              placeholder="عنوان فارسی آزمون جامع"
-              value={examForm.titleFa}
-              onChange={(e) => setExamForm({ ...examForm, titleFa: e.target.value })}
+              placeholder={t('exam.duration_minutes')}
+              value={examForm.durationMinutes}
+              onChange={(e) => setExamForm({ ...examForm, durationMinutes: e.target.value })}
               required
             />
             <input
+              type="number"
+              min="0"
+              max="5"
               className="glass-input"
-              dir="ltr"
-              placeholder="English Exam Title"
-              value={examForm.titleEn}
-              onChange={(e) => setExamForm({ ...examForm, titleEn: e.target.value })}
+              placeholder={t('exam.negative_ratio')}
+              value={examForm.negativeRatio}
+              onChange={(e) => setExamForm({ ...examForm, negativeRatio: e.target.value })}
               required
             />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
             <input
               className="glass-input"
               placeholder={t('questions.date_label_fa')}
@@ -656,109 +1201,32 @@ export default function QuestionBankPage() {
               onChange={(e) => setExamForm({ ...examForm, examDateLabelFa: e.target.value })}
             />
             <input
-              className="glass-input"
               dir="ltr"
+              className="glass-input"
               placeholder={t('questions.date_label_en')}
               value={examForm.examDateLabelEn}
               onChange={(e) => setExamForm({ ...examForm, examDateLabelEn: e.target.value })}
             />
-            <input
-              type="number"
-              className="glass-input"
-              placeholder={t('exam.duration_minutes')}
-              value={examForm.durationMinutes}
-              onChange={(e) => setExamForm({ ...examForm, durationMinutes: e.target.value })}
-            />
-            <select
-              className="glass-input"
-              value={examForm.negativeRatio}
-              onChange={(e) => setExamForm({ ...examForm, negativeRatio: e.target.value })}
-            >
-              <option value={3}>{t('exam.ratio_3')}</option>
-              <option value={0}>{t('exam.ratio_0')}</option>
-            </select>
           </div>
-          <label className="flex items-center gap-2 text-xs sm:text-sm cursor-pointer">
+          <label className="flex items-center gap-2 text-xs cursor-pointer">
             <input
               type="checkbox"
-              className="accent-[var(--primary)]"
               checked={examForm.preRegistrationOpen}
               onChange={(e) => setExamForm({ ...examForm, preRegistrationOpen: e.target.checked })}
+              className="accent-[var(--primary)]"
             />
             <span>{t('questions.enable_prereg')}</span>
           </label>
-          <div className="flex gap-2">
-            <button type="submit" className="glass-button primary">
-              {t('create')}
-            </button>
-            <button type="button" onClick={() => setShowExamModal(false)} className="glass-button">
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button type="button" disabled={examBusy} onClick={() => setShowExamModal(false)} className="glass-button">
               {t('cancel')}
+            </button>
+            <button type="submit" disabled={examBusy} className="glass-button primary">
+              {t('create')}
             </button>
           </div>
         </form>
-      )}
-
-      <div className="glass-panel p-4 space-y-3">
-        {questions.length === 0 ? (
-          <div className="text-sm text-[var(--text-muted)]">{t('no_data')}</div>
-        ) : (
-          questions.map((q) => {
-            const checked = selectedIds.includes(q.id);
-            return (
-              <div key={q.id} className="glass-card-subtle p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                <div className="flex items-start gap-3 min-w-0">
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() =>
-                      setSelectedIds((prev) =>
-                        prev.includes(q.id) ? prev.filter((x) => x !== q.id) : [...prev, q.id],
-                      )
-                    }
-                    className="mt-1.5 shrink-0 accent-[var(--primary)]"
-                  />
-                  <div className="space-y-1.5 min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                      <span className="glass-badge">#{q.id}</span>
-                      <span className="glass-badge">{isRtl ? q.subject?.nameFa : q.subject?.nameEn}</span>
-                      {q.group && (
-                        <span className="glass-badge !bg-amber-500/15 !text-amber-400">
-                          {isRtl ? q.group.examDateLabelFa || q.group.titleFa : q.group.examDateLabelEn || q.group.titleEn}
-                        </span>
-                      )}
-                      {q.field?.code && (
-                        <span className="text-[11px] px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-400">
-                          #{q.field.code}
-                        </span>
-                      )}
-                      <span className="text-[var(--text-muted)]">
-                        {t(`exam.${q.difficulty}`)} • {q.year} • {q.type} • {q.status}
-                      </span>
-                    </div>
-                    <p className="text-sm font-medium whitespace-pre-line">{isRtl ? q.textFa : q.textEn || q.textFa}</p>
-                    {q.correctOption && (
-                      <div className="text-xs text-emerald-500">
-                        {t('report.correct_answer')}: {q.correctOption}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {hasPermission('questions.delete') && q.status !== 'ARCHIVED' && (
-                  <button
-                    type="button"
-                    onClick={() => handleArchive(q.id)}
-                    className="glass-button !py-1.5 !px-3 text-xs text-red-500 shrink-0 self-end sm:self-start"
-                  >
-                    <Archive className="w-3.5 h-3.5" />
-                    <span>{t('delete')}</span>
-                  </button>
-                )}
-              </div>
-            );
-          })
-        )}
-      </div>
+      </GlassModal>
     </AppShell>
   );
 }

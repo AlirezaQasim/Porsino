@@ -4,6 +4,7 @@ import { Calendar, Check, ClipboardCheck, GraduationCap, Layers, User } from 'lu
 import AppShell from '../../components/layout/AppShell';
 import { useTheme } from '../../context/themecontext';
 import { apiRequest } from '../../services/api';
+import { translateApiError } from '../../utils/errorMessages';
 
 export default function GradingWorkspacePage() {
   const { t } = useTranslation();
@@ -19,7 +20,7 @@ export default function GradingWorkspacePage() {
   const loadQueue = useCallback(() => {
     apiRequest('/api/grading/queue')
       .then((res) => setQueue(res.items || []))
-      .catch((err) => setError(err.message));
+      .catch((err) => setError(translateApiError(err, t)));
   }, []);
 
   useEffect(() => {
@@ -41,7 +42,7 @@ export default function GradingWorkspacePage() {
       setScores(nextScores);
       setNotes(nextNotes);
     } catch (err) {
-      setError(err.message);
+      setError(translateApiError(err, t));
     }
   };
 
@@ -62,7 +63,7 @@ export default function GradingWorkspacePage() {
       loadQueue();
       openAttempt(selectedReport.id);
     } catch (err) {
-      setError(err.message);
+      setError(translateApiError(err, t));
     }
   };
 
@@ -79,7 +80,9 @@ export default function GradingWorkspacePage() {
       <div className="glass-panel p-4 text-xs sm:text-sm text-[var(--text-muted)]">{t('grading.subtitle')}</div>
 
       {error && (
-        <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-500 text-sm">{error}</div>
+        <div dir="auto" className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-500 text-sm">
+          {error}
+        </div>
       )}
       {notice && (
         <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-500 text-sm">

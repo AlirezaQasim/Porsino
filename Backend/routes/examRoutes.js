@@ -4,6 +4,10 @@ const { protect } = require('../middleware/authMiddleware');
 const { requirePermissions, requireAnyPermission } = require('../middleware/rbacMiddleware');
 const { validateBody } = require('../middleware/validateMiddleware');
 const {
+  createFieldSchema,
+  updateFieldSchema,
+  createSubjectSchema,
+  updateSubjectSchema,
   createOfficialExamSchema,
   startCustomExamSchema,
   saveAnswerSchema,
@@ -18,6 +22,41 @@ const router = express.Router();
 router.get('/taxonomy', examController.getTaxonomy);
 
 router.use(protect);
+
+router.post(
+  '/fields',
+  requireAnyPermission('exams.manage', 'exams.create'),
+  validateBody(createFieldSchema),
+  examController.createField,
+);
+router.patch(
+  '/fields/:fieldId',
+  requireAnyPermission('exams.manage', 'exams.create'),
+  validateBody(updateFieldSchema),
+  examController.updateField,
+);
+router.delete(
+  '/fields/:fieldId',
+  requireAnyPermission('exams.manage', 'exams.create'),
+  examController.deleteField,
+);
+router.post(
+  '/fields/:fieldId/subjects',
+  requireAnyPermission('exams.manage', 'exams.create', 'questions.create'),
+  validateBody(createSubjectSchema),
+  examController.createSubject,
+);
+router.patch(
+  '/subjects/:subjectId',
+  requireAnyPermission('exams.manage', 'exams.create', 'questions.update'),
+  validateBody(updateSubjectSchema),
+  examController.updateSubject,
+);
+router.delete(
+  '/subjects/:subjectId',
+  requireAnyPermission('exams.manage', 'exams.create', 'questions.delete'),
+  examController.deleteSubject,
+);
 
 router.get(
   '/official',

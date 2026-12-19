@@ -1,5 +1,56 @@
 const { z } = require('zod');
 
+const createFieldSchema = z.object({
+  code: z.string().trim().min(1).max(32),
+  nameFa: z.string().trim().min(2).max(120),
+  nameEn: z.string().trim().min(2).max(120),
+  slug: z.string().trim().min(2).max(100).regex(/^[a-z0-9-]+$/i, 'Slug may contain letters, numbers, and hyphens').optional(),
+  descriptionFa: z.string().trim().max(500).nullable().optional(),
+  descriptionEn: z.string().trim().max(500).nullable().optional(),
+  initialSubjectFa: z.string().trim().min(2).max(120).optional().or(z.literal('')),
+  initialSubjectEn: z.string().trim().min(2).max(120).optional().or(z.literal('')),
+  initialSubjectCoefficient: z.number().int().min(1).max(10).optional(),
+});
+
+const updateFieldSchema = z.object({
+  code: z.string().trim().min(1).max(32).optional(),
+  nameFa: z.string().trim().min(2).max(120).optional(),
+  nameEn: z.string().trim().min(2).max(120).optional(),
+  descriptionFa: z.string().trim().max(500).nullable().optional(),
+  descriptionEn: z.string().trim().max(500).nullable().optional(),
+}).refine((v) => Object.keys(v).length > 0, {
+  message: 'Provide at least one field property to update.',
+});
+
+const createSubjectSchema = z.object({
+  nameFa: z.string().trim().min(2).max(120),
+  nameEn: z.string().trim().min(2).max(120).optional().or(z.literal('')),
+  coefficient: z.number().int().min(1).max(10).default(1),
+  defaultQuestionCount: z.number().int().min(1).max(100).default(15),
+});
+
+const updateSubjectSchema = z.object({
+  nameFa: z.string().trim().min(2).max(120).optional(),
+  nameEn: z.string().trim().min(2).max(120).optional(),
+  coefficient: z.number().int().min(1).max(10).optional(),
+  defaultQuestionCount: z.number().int().min(1).max(100).optional(),
+}).refine((v) => Object.keys(v).length > 0, {
+  message: 'Provide at least one subject property to update.',
+});
+
+const bulkDeleteQuestionsSchema = z.object({
+  questionIds: z.array(z.number().int().positive()).max(500).optional(),
+  groupId: z.union([z.number().int().positive(), z.literal('none')]).optional(),
+  fieldId: z.number().int().positive().optional(),
+  year: z.number().int().min(1370).max(1420).optional(),
+  onlyArchived: z.boolean().optional(),
+  mode: z.enum(['archive', 'permanent']).default('archive'),
+  retentionDays: z.number().int().min(7).max(14).optional(),
+}).refine(
+  (v) => Boolean((v.questionIds && v.questionIds.length > 0) || v.groupId || v.year || v.onlyArchived),
+  { message: 'Provide questionIds, groupId, year, or onlyArchived selector.' },
+);
+
 const questionBaseSchema = z.object({
   fieldId: z.number().int().positive(),
   subjectId: z.number().int().positive(),
@@ -159,9 +210,14 @@ const ticketStatusSchema = z.object({
 });
 
 module.exports = {
+  createFieldSchema,
+  updateFieldSchema,
+  createSubjectSchema,
+  updateSubjectSchema,
   questionBodySchema,
   questionUpdateSchema,
   bulkImportSchema,
+  bulkDeleteQuestionsSchema,
   questionGroupSchema,
   questionGroupUpdateSchema,
   createOfficialExamSchema,

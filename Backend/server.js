@@ -1,6 +1,9 @@
 const { env } = require('./config/env');
 const { connectDB, disconnectDB } = require('./config/db');
 const { createApp } = require('./app');
+const { purgeExpiredArchived } = require('./services/archiveService');
+
+const PURGE_INTERVAL_MS = 6 * 60 * 60 * 1000; // Every 6 hours
 
 async function bootstrap() {
   try {
@@ -27,7 +30,24 @@ async function bootstrap() {
     disconnectDB().finally(() => process.exit(1));
   });
 
+  // Periodic archive retention auto-purge (7-14 day policy)
+  const runPurgeSafely = () => {
+    purgeExpiredArchived()
+      .then((res) => {
+        if (res.totalDeleted > 0) {
+          console.log(`[ARCHIVE_AUTO_PURGE] Purged ${res.totalDeleted} expired archived records.`);
+        }
+      })
+      .catch((err) => console.error('[ARCHIVE_AUTO_PURGE_ERROR]', err.message));
+  };
+  const initialPurgeTimer = setTimeout(runPurgeSafely, 15_000);
+  initialPurgeTimer.unref();
+  const purgeInterval = setInterval(runPurgeSafely, PURGE_INTERVAL_MS);
+  purgeInterval.unref();
+
   const shutdown = async () => {
+    clearTimeout(initialPurgeTimer);
+    clearInterval(purgeInterval);
     await disconnectDB();
     server.close(() => process.exit(0));
   };
