@@ -3,6 +3,7 @@ const { prisma } = require('../config/db');
 const { AppError } = require('../middleware/errorMiddleware');
 const { evaluateAttempt } = require('../utils/scoring');
 const { logAudit } = require('../utils/audit');
+const { createNotification } = require('./notificationService');
 
 function shuffleArray(list) {
   const copy = [...list];
@@ -18,15 +19,29 @@ async function listOfficialExams(user) {
   const where = {
     mode: 'OFFICIAL',
     ...(canManage ? {} : { isPublished: true }),
+    ...(!user.isAdmin && user.fieldId ? { fieldId: Number(user.fieldId) } : {}),
   };
 
   const exams = await prisma.exam.findMany({
     where,
-    orderBy: { createdAt: 'desc' },
+    orderBy: [{ examDate: 'asc' }, { createdAt: 'desc' }],
     include: {
-      field: { select: { id: true, nameFa: true, nameEn: true } },
+      field: { select: { id: true, code: true, nameFa: true, nameEn: true } },
+      questionGroup: {
+        select: { id: true, titleFa: true, titleEn: true, year: true, examDateLabelFa: true, examDateLabelEn: true },
+      },
       createdBy: { select: { id: true, username: true } },
-      _count: { select: { questions: true, attempts: true } },
+      registrations: {
+        where: { userId: user.id },
+        select: { status: true, createdAt: true },
+      },
+      _count: {
+        select: {
+          questions: true,
+          attempts: true,
+          registrations: { where: { status: 'REGISTERED' } },
+        },
+      },
     },
   });
 
@@ -37,24 +52,206 @@ async function listOfficialExams(user) {
     descriptionFa: e.descriptionFa,
     descriptionEn: e.descriptionEn,
     field: e.field,
+    questionGroup: e.questionGroup,
     createdBy: e.createdBy,
     durationMinutes: e.durationMinutes,
     negativeRatio: e.negativeRatio,
     isPublished: e.isPublished,
+    examDate: e.examDate,
+    examDateLabelFa: e.examDateLabelFa || e.questionGroup?.examDateLabelFa || null,
+    examDateLabelEn: e.examDateLabelEn || e.questionGroup?.examDateLabelEn || null,
+    preRegistrationOpen: e.preRegistrationOpen,
+    registrationDeadline: e.registrationDeadline,
+    isRegistered: e.registrations?.[0]?.status === 'REGISTERED',
+    registrationCount: e._count.registrations,
     questionCount: e._count.questions,
     attemptCount: e._count.attempts,
     createdAt: e.createdAt,
   }));
 }
 
-async function createOfficialExam(data, actorId, req) {
-  const questions = await prisma.question.findMany({
-    where: { id: { in: data.questionIds }, status: 'PUBLISHED' },
-    select: { id: true },
+async function getUpcomingAnnouncements(user) {
+  const where = {
+    mode: 'OFFICIAL',
+    isPublished: true,
+    preRegistrationOpen: true,
+    ...(!user.isAdmin && user.fieldId ? { fieldId: Number(user.fieldId) } : {}),
+  };
+
+  const exams = await prisma.exam.findMany({
+    where,
+    orderBy: [{ examDate: 'asc' }, { createdAt: 'desc' }],
+    take: 6,
+    include: {
+      field: { select: { id: true, code: true, nameFa: true, nameEn: true } },
+      questionGroup: {
+        select: { id: true, titleFa: true, titleEn: true, year: true, examDateLabelFa: true, examDateLabelEn: true },
+      },
+      registrations: {
+        where: { userId: user.id },
+        select: { status: true },
+      },
+      _count: {
+        select: {
+          questions: true,
+          registrations: { where: { status: 'REGISTERED' } },
+        },
+      },
+    },
   });
 
+  return exams.map((e) => ({
+    id: e.id,
+    titleFa: e.titleFa,
+    titleEn: e.titleEn,
+    descriptionFa: e.descriptionFa,
+    descriptionEn: e.descriptionEn,
+    field: e.field,
+    questionGroup: e.questionGroup,
+    durationMinutes: e.durationMinutes,
+    negativeRatio: e.negativeRatio,
+    examDate: e.examDate,
+    examDateLabelFa: e.examDateLabelFa || e.questionGroup?.examDateLabelFa || null,
+    examDateLabelEn: e.examDateLabelEn || e.questionGroup?.examDateLabelEn || null,
+    registrationDeadline: e.registrationDeadline,
+    questionCount: e._count.questions,
+    registrationCount: e._count.registrations,
+    isRegistered: e.registrations?.[0]?.status === 'REGISTERED',
+  }));
+}
+
+async function preRegisterForExam(examId, user, req) {
+  const exam = await prisma.exam.findUnique({
+    where: { id: examId },
+    include: {
+      field: { select: { id: true, code: true, nameFa: true, nameEn: true } },
+      questionGroup: { select: { id: true, examDateLabelFa: true, examDateLabelEn: true, year: true } },
+    },
+  });
+
+  if (!exam || exam.mode !== 'OFFICIAL' || !exam.isPublished) {
+    throw new AppError(404, 'EXAM_NOT_AVAILABLE', 'Official exam not found.');
+  }
+  if (!exam.preRegistrationOpen) {
+    throw new AppError(400, 'REGISTRATION_CLOSED', 'Pre-registration is not open for this exam.');
+  }
+  if (!user.isAdmin && user.fieldId && Number(user.fieldId) !== exam.fieldId) {
+    throw new AppError(403, 'FIELD_SCOPE_DENIED', 'This exam belongs to a different academic field.');
+  }
+
+  const registration = await prisma.examRegistration.upsert({
+    where: { examId_userId: { examId, userId: user.id } },
+    update: {
+      status: 'REGISTERED',
+      fieldId: user.fieldId || exam.fieldId,
+      specialty: user.specialty || null,
+    },
+    create: {
+      examId,
+      userId: user.id,
+      fieldId: user.fieldId || exam.fieldId,
+      specialty: user.specialty || null,
+      status: 'REGISTERED',
+    },
+  });
+
+  const dateFa = exam.examDateLabelFa || exam.questionGroup?.examDateLabelFa || 'به‌زودی';
+  const dateEn = exam.examDateLabelEn || exam.questionGroup?.examDateLabelEn || 'Upcoming';
+
+  await createNotification({
+    userId: user.id,
+    type: 'EXAM_PRE_REGISTERED',
+    titleFa: `پیش‌ثبت‌نام آزمون تایید شد`,
+    titleEn: `Exam Pre-Registration Confirmed`,
+    bodyFa: `پیش‌ثبت‌نام شما برای «${exam.titleFa}» (${exam.field?.nameFa || ''}${exam.field?.code ? ` - کد ${exam.field.code}` : ''}) با تاریخ برگزاری ${dateFa} ثبت شد.`,
+    bodyEn: `Your pre-registration for "${exam.titleEn}" (${exam.field?.nameEn || ''}) scheduled for ${dateEn} is confirmed.`,
+    link: '/exams',
+  });
+
+  await logAudit({
+    actorId: user.id,
+    action: 'EXAM_PRE_REGISTERED',
+    targetType: 'Exam',
+    targetId: examId,
+    req,
+  });
+
+  return registration;
+}
+
+async function cancelExamRegistration(examId, user, req) {
+  const existing = await prisma.examRegistration.findUnique({
+    where: { examId_userId: { examId, userId: user.id } },
+    include: { exam: { select: { titleFa: true, titleEn: true } } },
+  });
+
+  if (!existing || existing.status === 'CANCELLED') {
+    throw new AppError(404, 'REGISTRATION_NOT_FOUND', 'Active pre-registration not found.');
+  }
+
+  const updated = await prisma.examRegistration.update({
+    where: { examId_userId: { examId, userId: user.id } },
+    data: { status: 'CANCELLED' },
+  });
+
+  await createNotification({
+    userId: user.id,
+    type: 'EXAM_REGISTRATION_CANCELLED',
+    titleFa: `لغو پیش‌ثبت‌نام آزمون`,
+    titleEn: `Exam Pre-Registration Cancelled`,
+    bodyFa: `پیش‌ثبت‌نام شما برای «${existing.exam.titleFa}» لغو شد.`,
+    bodyEn: `Your pre-registration for "${existing.exam.titleEn}" has been cancelled.`,
+    link: '/exams',
+  });
+
+  await logAudit({
+    actorId: user.id,
+    action: 'EXAM_REGISTRATION_CANCELLED',
+    targetType: 'Exam',
+    targetId: examId,
+    req,
+  });
+
+  return updated;
+}
+
+async function createOfficialExam(data, actor, req) {
+  const actorId = typeof actor === 'object' ? actor.id : actor;
+  const user = typeof actor === 'object' ? actor : null;
+
+  if (user && !user.isAdmin && user.fieldId && Number(data.fieldId) !== Number(user.fieldId)) {
+    throw new AppError(403, 'FIELD_SCOPE_DENIED', 'You can only create official exams for your assigned field.');
+  }
+
+  if (data.questionGroupId) {
+    const group = await prisma.questionGroup.findUnique({
+      where: { id: data.questionGroupId },
+      select: { id: true, fieldId: true },
+    });
+    if (!group) {
+      throw new AppError(404, 'GROUP_NOT_FOUND', 'Question group not found.');
+    }
+    if (group.fieldId !== Number(data.fieldId)) {
+      throw new AppError(400, 'GROUP_FIELD_MISMATCH', 'Question group does not belong to the exam field.');
+    }
+  }
+
+  let questions = [];
+  if (data.questionIds && data.questionIds.length > 0) {
+    questions = await prisma.question.findMany({
+      where: { id: { in: data.questionIds }, fieldId: Number(data.fieldId), status: 'PUBLISHED' },
+      select: { id: true },
+    });
+  } else if (data.questionGroupId) {
+    questions = await prisma.question.findMany({
+      where: { groupId: data.questionGroupId, fieldId: Number(data.fieldId), status: 'PUBLISHED' },
+      orderBy: { id: 'asc' },
+      select: { id: true },
+    });
+  }
+
   if (questions.length === 0) {
-    throw new AppError(400, 'NO_VALID_QUESTIONS', 'No published questions matched the provided IDs.');
+    throw new AppError(400, 'NO_VALID_QUESTIONS', 'No published questions matched the selected IDs or question group.');
   }
 
   const exam = await prisma.exam.create({
@@ -65,10 +262,16 @@ async function createOfficialExam(data, actorId, req) {
       descriptionEn: data.descriptionEn || null,
       mode: 'OFFICIAL',
       fieldId: data.fieldId,
+      questionGroupId: data.questionGroupId || null,
       createdById: actorId,
       durationMinutes: data.durationMinutes,
       negativeRatio: data.negativeRatio,
       isPublished: data.isPublished,
+      examDate: data.examDate ? new Date(data.examDate) : null,
+      examDateLabelFa: data.examDateLabelFa || null,
+      examDateLabelEn: data.examDateLabelEn || null,
+      preRegistrationOpen: Boolean(data.preRegistrationOpen),
+      registrationDeadline: data.registrationDeadline ? new Date(data.registrationDeadline) : null,
       questions: {
         create: questions.map((q, idx) => ({
           questionId: q.id,
@@ -78,7 +281,8 @@ async function createOfficialExam(data, actorId, req) {
       },
     },
     include: {
-      field: { select: { id: true, nameFa: true, nameEn: true } },
+      field: { select: { id: true, code: true, nameFa: true, nameEn: true } },
+      questionGroup: { select: { id: true, titleFa: true, titleEn: true, year: true } },
       _count: { select: { questions: true } },
     },
   });
@@ -94,7 +298,18 @@ async function createOfficialExam(data, actorId, req) {
   return exam;
 }
 
-async function togglePublishExam(examId, isPublished, actorId, req) {
+async function togglePublishExam(examId, isPublished, actor, req) {
+  const actorId = typeof actor === 'object' ? actor.id : actor;
+  const user = typeof actor === 'object' ? actor : null;
+
+  const existing = await prisma.exam.findUnique({ where: { id: examId } });
+  if (!existing) {
+    throw new AppError(404, 'EXAM_NOT_FOUND', 'Exam not found.');
+  }
+  if (user && !user.isAdmin && user.fieldId && existing.fieldId !== Number(user.fieldId)) {
+    throw new AppError(403, 'FIELD_SCOPE_DENIED', 'You cannot modify exams from another field.');
+  }
+
   const updated = await prisma.exam.update({
     where: { id: examId },
     data: { isPublished },
@@ -109,7 +324,10 @@ async function togglePublishExam(examId, isPublished, actorId, req) {
   return updated;
 }
 
-async function startOfficialExam(examId, userId) {
+async function startOfficialExam(examId, userOrId) {
+  const userId = typeof userOrId === 'object' ? userOrId.id : userOrId;
+  const user = typeof userOrId === 'object' ? userOrId : null;
+
   const exam = await prisma.exam.findUnique({
     where: { id: examId },
     include: { _count: { select: { questions: true } } },
@@ -117,6 +335,9 @@ async function startOfficialExam(examId, userId) {
 
   if (!exam || exam.mode !== 'OFFICIAL' || !exam.isPublished) {
     throw new AppError(404, 'EXAM_NOT_AVAILABLE', 'Official exam not found or not published.');
+  }
+  if (user && !user.isAdmin && user.fieldId && exam.fieldId !== Number(user.fieldId)) {
+    throw new AppError(403, 'FIELD_SCOPE_DENIED', 'This exam belongs to a different academic field.');
   }
   if (exam._count.questions === 0) {
     throw new AppError(400, 'EXAM_EMPTY', 'This exam does not have any questions yet.');
@@ -149,7 +370,14 @@ async function startOfficialExam(examId, userId) {
   });
 }
 
-async function startCustomExam(params, userId) {
+async function startCustomExam(params, userOrId) {
+  const userId = typeof userOrId === 'object' ? userOrId.id : userOrId;
+  const user = typeof userOrId === 'object' ? userOrId : null;
+
+  if (user && !user.isAdmin && user.fieldId && Number(params.fieldId) !== Number(user.fieldId)) {
+    throw new AppError(403, 'FIELD_SCOPE_DENIED', 'You can only start custom exams for your assigned field.');
+  }
+
   const where = {
     fieldId: params.fieldId,
     subjectId: { in: params.subjectIds },
@@ -531,7 +759,7 @@ async function syncAttemptBatch(attemptId, userId, payload = {}) {
     if (safeAnswers.length > 0) {
       const valueTuples = safeAnswers.map(
         (item) =>
-          Prisma.sql`(${attemptId}, ${item.questionId}, ${item.selectedOption}, ${item.textAnswer}, ${item.isFlagged}, ${item.answeredAt})`,
+          Prisma.sql`(${attemptId}::int, ${item.questionId}::int, ${item.selectedOption}::text, ${item.textAnswer}::text, ${item.isFlagged}::boolean, ${item.answeredAt}::timestamp(3))`,
       );
 
       await prisma.$executeRaw`
@@ -600,11 +828,23 @@ async function getReportCard(attemptId, user) {
   const attempt = await prisma.examAttempt.findUnique({
     where: { id: attemptId },
     include: {
-      user: { select: { id: true, username: true, fullName: true, email: true } },
+      user: {
+        select: {
+          id: true,
+          username: true,
+          fullName: true,
+          email: true,
+          specialty: true,
+          field: { select: { id: true, code: true, nameFa: true, nameEn: true } },
+        },
+      },
       gradedBy: { select: { id: true, username: true, fullName: true } },
       exam: {
         include: {
-          field: { select: { id: true, nameFa: true, nameEn: true } },
+          field: { select: { id: true, code: true, nameFa: true, nameEn: true } },
+          questionGroup: {
+            select: { id: true, titleFa: true, titleEn: true, year: true, examDateLabelFa: true, examDateLabelEn: true },
+          },
           questions: {
             orderBy: { orderIndex: 'asc' },
             include: {
@@ -635,6 +875,15 @@ async function getReportCard(attemptId, user) {
   if (attempt.userId !== user.id && !canInspectOthers) {
     throw new AppError(403, 'FORBIDDEN', 'You do not have access to this report card.');
   }
+  if (
+    attempt.userId !== user.id &&
+    !user.isAdmin &&
+    !user.permissions?.includes('sessions.monitor') &&
+    user.fieldId &&
+    attempt.exam.fieldId !== Number(user.fieldId)
+  ) {
+    throw new AppError(403, 'FIELD_SCOPE_DENIED', 'This report card belongs to a different academic field.');
+  }
 
   if (attempt.status === 'IN_PROGRESS') {
     throw new AppError(400, 'ATTEMPT_STILL_OPEN', 'Submit the exam first to view its report card.');
@@ -656,6 +905,10 @@ async function getReportCard(attemptId, user) {
       titleEn: attempt.exam.titleEn,
       mode: attempt.exam.mode,
       field: attempt.exam.field,
+      questionGroup: attempt.exam.questionGroup,
+      examDate: attempt.exam.examDate,
+      examDateLabelFa: attempt.exam.examDateLabelFa || attempt.exam.questionGroup?.examDateLabelFa || null,
+      examDateLabelEn: attempt.exam.examDateLabelEn || attempt.exam.questionGroup?.examDateLabelEn || null,
       durationMinutes: attempt.exam.durationMinutes,
       negativeRatio: attempt.exam.negativeRatio,
     },
@@ -746,6 +999,9 @@ async function listMyReportCards(userId) {
 
 module.exports = {
   listOfficialExams,
+  getUpcomingAnnouncements,
+  preRegisterForExam,
+  cancelExamRegistration,
   createOfficialExam,
   togglePublishExam,
   startOfficialExam,

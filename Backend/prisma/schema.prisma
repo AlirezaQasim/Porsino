@@ -62,6 +62,18 @@ enum TicketCategory {
   ACCOUNT
 }
 
+enum RegistrationStatus {
+  REGISTERED
+  CANCELLED
+}
+
+enum NotificationType {
+  EXAM_PRE_REGISTERED
+  EXAM_REGISTRATION_CANCELLED
+  EXAM_ANNOUNCEMENT
+  SYSTEM
+}
+
 model User {
   id               Int           @id @default(autoincrement())
   username         String        @unique
@@ -69,6 +81,8 @@ model User {
   fullName         String?
   password         String?
   avatar           String?
+  fieldId          Int?
+  specialty        String?
   status           AccountStatus @default(ACTIVE)
   emailVerifiedAt  DateTime?
   failedLoginCount Int           @default(0)
@@ -79,14 +93,18 @@ model User {
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
 
+  field             Field?             @relation(fields: [fieldId], references: [id], onDelete: SetNull)
   userRoles         UserRole[]         @relation("UserAssignedRoles")
   assignedUserRoles UserRole[]         @relation("UserRoleAssigner")
   emailOtps         EmailOtp[]
   auditLogs         SecurityAuditLog[] @relation("AuditActor")
+  authoredGroups    QuestionGroup[]    @relation("QuestionGroupAuthor")
   authoredQuestions Question[]         @relation("QuestionAuthor")
   createdExams      Exam[]             @relation("ExamCreator")
   examAttempts      ExamAttempt[]      @relation("AttemptCandidate")
   gradedAttempts    ExamAttempt[]      @relation("AttemptGrader")
+  examRegistrations ExamRegistration[]
+  notifications     Notification[]
   tickets           SupportTicket[]    @relation("TicketAuthor")
   assignedTickets   SupportTicket[]    @relation("TicketAssignee")
   ticketMessages    TicketMessage[]
@@ -223,9 +241,37 @@ model Field {
   isActive      Boolean  @default(true)
   createdAt     DateTime @default(now())
 
-  subjects  Subject[]
+  users          User[]
+  subjects       Subject[]
+  questionGroups QuestionGroup[]
+  questions      Question[]
+  exams          Exam[]
+  registrations  ExamRegistration[]
+}
+
+model QuestionGroup {
+  id              Int       @id @default(autoincrement())
+  slug            String    @unique
+  fieldId         Int
+  createdById     Int?
+  titleFa         String
+  titleEn         String
+  descriptionFa   String?   @db.Text
+  descriptionEn   String?   @db.Text
+  year            Int
+  examDateLabelFa String?
+  examDateLabelEn String?
+  examDate        DateTime?
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  field     Field      @relation(fields: [fieldId], references: [id], onDelete: Restrict)
+  createdBy User?      @relation("QuestionGroupAuthor", fields: [createdById], references: [id], onDelete: SetNull)
   questions Question[]
   exams     Exam[]
+
+  @@index([fieldId, year])
 }
 
 model Subject {
@@ -265,6 +311,7 @@ model Question {
   fieldId        Int
   subjectId      Int
   topicId        Int?
+  groupId        Int?
   createdById    Int?
   type           QuestionType   @default(MCQ)
   textFa         String         @db.Text
@@ -292,37 +339,82 @@ model Question {
   field          Field           @relation(fields: [fieldId], references: [id], onDelete: Restrict)
   subject        Subject         @relation(fields: [subjectId], references: [id], onDelete: Restrict)
   topic          Topic?          @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  group          QuestionGroup?  @relation(fields: [groupId], references: [id], onDelete: SetNull)
   createdBy      User?           @relation("QuestionAuthor", fields: [createdById], references: [id], onDelete: SetNull)
   examQuestions  ExamQuestion[]
   attemptAnswers AttemptAnswer[]
   tickets        SupportTicket[]
 
   @@index([fieldId, subjectId, difficulty, status])
+  @@index([groupId])
   @@index([year])
 }
 
 model Exam {
-  id              Int      @id @default(autoincrement())
-  titleFa         String
-  titleEn         String
-  descriptionFa   String?  @db.Text
-  descriptionEn   String?  @db.Text
-  mode            ExamMode @default(OFFICIAL)
-  fieldId         Int
-  createdById     Int?
-  durationMinutes Int      @default(60)
-  negativeRatio   Int      @default(3)
-  isPublished     Boolean  @default(false)
-  config          Json?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id                   Int       @id @default(autoincrement())
+  titleFa              String
+  titleEn              String
+  descriptionFa        String?   @db.Text
+  descriptionEn        String?   @db.Text
+  mode                 ExamMode  @default(OFFICIAL)
+  fieldId              Int
+  questionGroupId      Int?
+  createdById          Int?
+  durationMinutes      Int       @default(60)
+  negativeRatio        Int       @default(3)
+  isPublished          Boolean   @default(false)
+  examDate             DateTime?
+  examDateLabelFa      String?
+  examDateLabelEn      String?
+  preRegistrationOpen  Boolean   @default(false)
+  registrationDeadline DateTime?
+  config               Json?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
 
-  field     Field          @relation(fields: [fieldId], references: [id], onDelete: Restrict)
-  createdBy User?          @relation("ExamCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  questions ExamQuestion[]
-  attempts  ExamAttempt[]
+  field         Field              @relation(fields: [fieldId], references: [id], onDelete: Restrict)
+  questionGroup QuestionGroup?     @relation(fields: [questionGroupId], references: [id], onDelete: SetNull)
+  createdBy     User?              @relation("ExamCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  questions     ExamQuestion[]
+  attempts      ExamAttempt[]
+  registrations ExamRegistration[]
 
   @@index([mode, isPublished, fieldId])
+}
+
+model ExamRegistration {
+  id        Int                @id @default(autoincrement())
+  examId    Int
+  userId    Int
+  fieldId   Int?
+  specialty String?
+  status    RegistrationStatus @default(REGISTERED)
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  exam  Exam   @relation(fields: [examId], references: [id], onDelete: Cascade)
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  field Field? @relation(fields: [fieldId], references: [id], onDelete: SetNull)
+
+  @@unique([examId, userId])
+  @@index([userId, status])
+}
+
+model Notification {
+  id        Int              @id @default(autoincrement())
+  userId    Int
+  type      NotificationType @default(SYSTEM)
+  titleFa   String
+  titleEn   String
+  bodyFa    String           @db.Text
+  bodyEn    String           @db.Text
+  link      String?
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
 }
 
 model ExamQuestion {

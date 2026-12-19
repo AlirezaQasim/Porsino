@@ -1,18 +1,23 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { KeyRound, ShieldCheck, UserCog } from 'lucide-react';
 import AppShell from '../../components/layout/AppShell';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/themecontext';
+import { apiRequest } from '../../services/api';
 
 export default function UserProfilePage() {
   const { t } = useTranslation();
   const { user, updateProfile, changePassword } = useAuth();
   const { isRtl } = useTheme();
 
+  const [fields, setFields] = useState([]);
   const [fullName, setFullName] = useState(user?.fullName || '');
   const [username, setUsername] = useState(user?.username || '');
   const [preferredLang, setPreferredLang] = useState(user?.preferredLang || 'fa');
+  const [fieldId, setFieldId] = useState(user?.fieldId ? String(user.fieldId) : '');
+  const [specialty, setSpecialty] = useState(user?.specialty || '');
+
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -21,13 +26,34 @@ export default function UserProfilePage() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    apiRequest('/api/exams/taxonomy')
+      .then((res) => setFields(res.fields || []))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    setFullName(user.fullName || '');
+    setUsername(user.username || '');
+    setPreferredLang(user.preferredLang || 'fa');
+    setFieldId(user.fieldId ? String(user.fieldId) : '');
+    setSpecialty(user.specialty || '');
+  }, [user]);
+
   const handleSaveProfile = async (e) => {
     e.preventDefault();
     setError('');
     setMessage('');
     setBusy(true);
     try {
-      await updateProfile({ fullName, username, preferredLang });
+      await updateProfile({
+        fullName,
+        username,
+        preferredLang,
+        fieldId: fieldId ? Number(fieldId) : null,
+        specialty: specialty.trim() || null,
+      });
       setMessage('✓ ' + t('save'));
     } catch (err) {
       setError(err.message);
@@ -101,6 +127,33 @@ export default function UserProfilePage() {
           <div className="space-y-1.5">
             <label className="text-xs text-[var(--text-muted)]">{t('auth.email')}</label>
             <input type="email" dir="ltr" className="glass-input opacity-70" value={user?.email || ''} disabled />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs text-[var(--text-muted)]">{t('profile.field_label')}</label>
+            <select
+              className="glass-input"
+              value={fieldId}
+              onChange={(e) => setFieldId(e.target.value)}
+            >
+              <option value="">{user?.isAdmin ? t('profile.all_fields') : '—'}</option>
+              {fields.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {isRtl ? f.nameFa : f.nameEn}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs text-[var(--text-muted)]">{t('profile.specialty_label')}</label>
+            <input
+              type="text"
+              className="glass-input"
+              placeholder={t('profile.specialty_placeholder')}
+              value={specialty}
+              onChange={(e) => setSpecialty(e.target.value)}
+            />
           </div>
 
           <div className="space-y-1.5">

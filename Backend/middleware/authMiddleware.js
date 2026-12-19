@@ -9,6 +9,9 @@ async function loadUserAuthContext(userId) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     include: {
+      field: {
+        select: { id: true, slug: true, code: true, nameFa: true, nameEn: true },
+      },
       userRoles: {
         where: { isActive: true, role: { isActive: true } },
         include: {
@@ -68,6 +71,9 @@ async function loadUserAuthContext(userId) {
     email: user.email,
     fullName: user.fullName,
     avatar: user.avatar,
+    fieldId: user.fieldId,
+    field: user.field,
+    specialty: user.specialty,
     status: user.status,
     emailVerifiedAt: user.emailVerifiedAt,
     preferredLang: user.preferredLang,

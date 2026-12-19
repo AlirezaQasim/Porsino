@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, CheckCircle2, LifeBuoy, Printer, Sparkles, TrendingDown } from 'lucide-react';
 import AppShell from '../../components/layout/AppShell';
+import GlassModal from '../../components/common/GlassModal';
 import { AccuracyDonut, SubjectPerformanceChart } from '../../components/common/Charts';
 import { useTheme } from '../../context/themecontext';
 import { Link, useNavigate } from '../../lib/router';
@@ -15,6 +16,9 @@ export default function ReportCardPage({ attemptId = null }) {
   const [history, setHistory] = useState([]);
   const [report, setReport] = useState(null);
   const [appealNotice, setAppealNotice] = useState('');
+  const [appealQuestionId, setAppealQuestionId] = useState(null);
+  const [appealReason, setAppealReason] = useState('');
+  const [appealSubmitting, setAppealSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -34,24 +38,36 @@ export default function ReportCardPage({ attemptId = null }) {
     }
   }, [attemptId]);
 
-  const handleSubmitAppeal = async (questionId) => {
-    const reason = window.prompt(t('report.appeal_button'));
-    if (!reason || reason.trim().length < 5) return;
+  const openAppealModal = (questionId) => {
+    setAppealQuestionId(questionId);
+    setAppealReason('');
+    setError('');
+  };
+
+  const handleSubmitAppeal = async (e) => {
+    e.preventDefault();
+    if (!appealQuestionId || appealReason.trim().length < 5 || appealSubmitting) return;
+    setAppealSubmitting(true);
+    setError('');
     try {
       await apiRequest('/api/tickets', {
         method: 'POST',
         body: {
           category: 'SCORE_APPEAL',
           priority: 'NORMAL',
-          subject: `${t('report.appeal_button')} (#${report.id} / Q#${questionId})`,
-          body: reason.trim(),
+          subject: `${t('report.appeal_button')} (#${report.id} / Q#${appealQuestionId})`,
+          body: appealReason.trim(),
           attemptId: report.id,
-          questionId,
+          questionId: appealQuestionId,
         },
       });
+      setAppealQuestionId(null);
+      setAppealReason('');
       setAppealNotice('✓ ' + t('support.title'));
     } catch (err) {
       setError(err.message);
+    } finally {
+      setAppealSubmitting(false);
     }
   };
 
@@ -248,7 +264,7 @@ export default function ReportCardPage({ attemptId = null }) {
 
                         <button
                           type="button"
-                          onClick={() => handleSubmitAppeal(item.questionId)}
+                          onClick={() => openAppealModal(item.questionId)}
                           className="glass-button !py-1 !px-2.5 text-xs no-print"
                         >
                           <LifeBuoy className="w-3.5 h-3.5" />
@@ -296,6 +312,44 @@ export default function ReportCardPage({ attemptId = null }) {
           </div>
         )
       )}
+
+      <GlassModal
+        open={Boolean(appealQuestionId)}
+        title={`${t('report.appeal_button')} (Q#${appealQuestionId || ''})`}
+        onClose={() => {
+          if (!appealSubmitting) setAppealQuestionId(null);
+        }}
+      >
+        <form onSubmit={handleSubmitAppeal} className="space-y-4">
+          <textarea
+            rows={4}
+            className="glass-input"
+            placeholder={t('report.appeal_placeholder')}
+            value={appealReason}
+            onChange={(e) => setAppealReason(e.target.value)}
+            minLength={5}
+            required
+            autoFocus
+          />
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={appealSubmitting}
+              onClick={() => setAppealQuestionId(null)}
+              className="glass-button"
+            >
+              {t('cancel')}
+            </button>
+            <button
+              type="submit"
+              disabled={appealSubmitting || appealReason.trim().length < 5}
+              className="glass-button primary"
+            >
+              {t('support.send_reply')}
+            </button>
+          </div>
+        </form>
+      </GlassModal>
     </AppShell>
   );
 }

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Save, Search } from 'lucide-react';
+import { GraduationCap, Save, Search } from 'lucide-react';
 import AppShell from '../../components/layout/AppShell';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/themecontext';
@@ -13,9 +13,12 @@ export default function UsersManagementPage() {
 
   const [users, setUsers] = useState([]);
   const [roles, setRoles] = useState([]);
+  const [fields, setFields] = useState([]);
   const [search, setSearch] = useState('');
   const [editingUser, setEditingUser] = useState(null);
   const [selectedRoleIds, setSelectedRoleIds] = useState([]);
+  const [selectedFieldId, setSelectedFieldId] = useState('');
+  const [selectedSpecialty, setSelectedSpecialty] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -35,6 +38,9 @@ export default function UsersManagementPage() {
   }, [loadUsers]);
 
   useEffect(() => {
+    apiRequest('/api/exams/taxonomy')
+      .then((res) => setFields(res.fields || []))
+      .catch(() => {});
     if (canAssignRoles) {
       apiRequest('/api/rbac/roles')
         .then((res) => setRoles(res.roles || []))
@@ -57,22 +63,41 @@ export default function UsersManagementPage() {
     }
   };
 
-  const openRoleEditor = (u) => {
+  const openEditor = (u) => {
     setEditingUser(u);
     setSelectedRoleIds((u.roles || []).map((r) => r.id));
+    setSelectedFieldId(u.fieldId ? String(u.fieldId) : '');
+    setSelectedSpecialty(u.specialty || '');
   };
 
-  const handleSaveRoles = async () => {
+  const handleSaveUser = async () => {
     if (!editingUser) return;
     setError('');
     setNotice('');
     try {
-      await apiRequest(`/api/rbac/users/${editingUser.id}/roles`, {
-        method: 'PUT',
-        body: { roleIds: selectedRoleIds },
-      });
+      const tasks = [];
+      if (canAssignRoles && selectedRoleIds.length > 0) {
+        tasks.push(
+          apiRequest(`/api/rbac/users/${editingUser.id}/roles`, {
+            method: 'PUT',
+            body: { roleIds: selectedRoleIds },
+          }),
+        );
+      }
+      if (canManageStatus) {
+        tasks.push(
+          apiRequest(`/api/rbac/users/${editingUser.id}/field`, {
+            method: 'PATCH',
+            body: {
+              fieldId: selectedFieldId ? Number(selectedFieldId) : null,
+              specialty: selectedSpecialty.trim() || null,
+            },
+          }),
+        );
+      }
+      await Promise.all(tasks);
       setEditingUser(null);
-      setNotice('✓ ' + t('rbac.assign_roles'));
+      setNotice('✓ ' + t('save'));
       loadUsers();
     } catch (err) {
       setError(err.message);
@@ -102,32 +127,61 @@ export default function UsersManagementPage() {
         </div>
       )}
 
-      {editingUser && canAssignRoles && (
+      {editingUser && (
         <div className="glass-panel-elevated p-5 space-y-4">
           <div className="font-bold text-sm">
             {editingUser.fullName || editingUser.username} ({editingUser.email})
           </div>
-          <div className="flex flex-wrap gap-2">
-            {roles.map((r) => {
-              const active = selectedRoleIds.includes(r.id);
-              return (
-                <button
-                  type="button"
-                  key={r.id}
-                  onClick={() =>
-                    setSelectedRoleIds((prev) => (prev.includes(r.id) ? prev.filter((x) => x !== r.id) : [...prev, r.id]))
-                  }
-                  className={`glass-button !py-1.5 text-xs ${active ? 'primary' : ''}`}
-                >
-                  {isRtl ? r.nameFa : r.nameEn}
-                </button>
-              );
-            })}
-          </div>
+
+          {canAssignRoles && (
+            <div className="flex flex-wrap gap-2">
+              {roles.map((r) => {
+                const active = selectedRoleIds.includes(r.id);
+                return (
+                  <button
+                    type="button"
+                    key={r.id}
+                    onClick={() =>
+                      setSelectedRoleIds((prev) =>
+                        prev.includes(r.id) ? prev.filter((x) => x !== r.id) : [...prev, r.id],
+                      )
+                    }
+                    className={`glass-button !py-1.5 text-xs ${active ? 'primary' : ''}`}
+                  >
+                    {isRtl ? r.nameFa : r.nameEn}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {canManageStatus && (
+            <div className="grid sm:grid-cols-2 gap-3 max-w-xl">
+              <select
+                className="glass-input"
+                value={selectedFieldId}
+                onChange={(e) => setSelectedFieldId(e.target.value)}
+              >
+                <option value="">{t('profile.all_fields')}</option>
+                {fields.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {isRtl ? f.nameFa : f.nameEn}
+                  </option>
+                ))}
+              </select>
+              <input
+                className="glass-input"
+                placeholder={t('profile.specialty_placeholder')}
+                value={selectedSpecialty}
+                onChange={(e) => setSelectedSpecialty(e.target.value)}
+              />
+            </div>
+          )}
+
           <div className="flex gap-2">
-            <button type="button" onClick={handleSaveRoles} disabled={selectedRoleIds.length === 0} className="glass-button primary">
+            <button type="button" onClick={handleSaveUser} className="glass-button primary">
               <Save className="w-4 h-4" />
-              <span>{t('rbac.assign_roles')}</span>
+              <span>{t('save')}</span>
             </button>
             <button type="button" onClick={() => setEditingUser(null)} className="glass-button">
               {t('cancel')}
@@ -145,7 +199,7 @@ export default function UsersManagementPage() {
               key={u.id}
               className="glass-card-subtle p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
             >
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <div className="font-bold text-sm">
                   {u.fullName || u.username}{' '}
                   <span className="text-xs font-normal text-[var(--text-muted)]" dir="ltr">
@@ -158,6 +212,13 @@ export default function UsersManagementPage() {
                       {isRtl ? r.nameFa : r.nameEn}
                     </span>
                   ))}
+                  {u.field && (
+                    <span className="glass-badge !bg-sky-500/15 !text-sky-400 text-[11px]">
+                      <GraduationCap className="w-3 h-3" />
+                      {isRtl ? u.field.nameFa : u.field.nameEn}
+                      {u.specialty ? ` • ${u.specialty}` : ''}
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -176,8 +237,8 @@ export default function UsersManagementPage() {
                   <span className="glass-badge">{u.status}</span>
                 )}
 
-                {canAssignRoles && (
-                  <button type="button" onClick={() => openRoleEditor(u)} className="glass-button !py-1.5 text-xs">
+                {(canAssignRoles || canManageStatus) && (
+                  <button type="button" onClick={() => openEditor(u)} className="glass-button !py-1.5 text-xs">
                     {t('edit')}
                   </button>
                 )}

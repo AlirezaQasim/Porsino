@@ -1,7 +1,19 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Award, CheckCircle2, Clock, FileCheck2, PlayCircle, TrendingUp } from 'lucide-react';
+import {
+  Award,
+  BellRing,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  FileCheck2,
+  GraduationCap,
+  PlayCircle,
+  TrendingUp,
+  Users,
+} from 'lucide-react';
 import AppShell from '../../components/layout/AppShell';
+import { emitNotificationsUpdated } from '../../components/common/NotificationBell';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/themecontext';
 import { Link } from '../../lib/router';
@@ -12,11 +24,22 @@ export default function DashboardPage() {
   const { user, hasPermission } = useAuth();
   const { isRtl } = useTheme();
   const [attempts, setAttempts] = useState([]);
+  const [upcoming, setUpcoming] = useState([]);
+  const [busyExamId, setBusyExamId] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
 
   const canSeeOwnResults = hasPermission('exams.results_own');
 
+  const loadUpcoming = useCallback(() => {
+    apiRequest('/api/exams/upcoming')
+      .then((res) => setUpcoming(res.exams || []))
+      .catch(() => setUpcoming([]));
+  }, []);
+
   useEffect(() => {
+    loadUpcoming();
     if (!canSeeOwnResults) {
       setLoading(false);
       return;
@@ -25,7 +48,28 @@ export default function DashboardPage() {
       .then((res) => setAttempts(res.attempts || []))
       .catch(() => setAttempts([]))
       .finally(() => setLoading(false));
-  }, [canSeeOwnResults]);
+  }, [canSeeOwnResults, loadUpcoming]);
+
+  const handleTogglePreRegister = async (exam) => {
+    setError('');
+    setNotice('');
+    setBusyExamId(exam.id);
+    try {
+      if (exam.isRegistered) {
+        await apiRequest(`/api/exams/official/${exam.id}/register`, { method: 'DELETE' });
+        setNotice(t('announcements.cancel_registration'));
+      } else {
+        await apiRequest(`/api/exams/official/${exam.id}/register`, { method: 'POST' });
+        setNotice('✓ ' + t('announcements.registered'));
+      }
+      emitNotificationsUpdated();
+      loadUpcoming();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusyExamId(null);
+    }
+  };
 
   const completed = attempts.filter((a) => a.status !== 'IN_PROGRESS');
   const activeAttempts = attempts.filter((a) => a.status === 'IN_PROGRESS');
@@ -52,6 +96,13 @@ export default function DashboardPage() {
                 {isRtl ? r.nameFa : r.nameEn}
               </span>
             ))}
+            {user?.field && (
+              <span className="glass-badge !bg-sky-500/15 !text-sky-400">
+                <GraduationCap className="w-3.5 h-3.5" />
+                {isRtl ? user.field.nameFa : user.field.nameEn}
+                {user.specialty ? ` • ${user.specialty}` : ''}
+              </span>
+            )}
           </div>
         </div>
 
@@ -62,6 +113,87 @@ export default function DashboardPage() {
           </Link>
         )}
       </div>
+
+      {/* Onboarding prompt if non-admin user hasn't picked their academic field yet */}
+      {!user?.isAdmin && !user?.fieldId && (
+        <div className="glass-panel p-4 border border-amber-500/35 bg-amber-500/10 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs sm:text-sm text-amber-400">{t('announcements.select_field_prompt')}</p>
+          <Link to="/profile" className="glass-button !py-1.5 text-xs">
+            {t('announcements.go_profile')}
+          </Link>
+        </div>
+      )}
+
+      {error && (
+        <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-500 text-sm">{error}</div>
+      )}
+      {notice && (
+        <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-500 text-sm">
+          {notice}
+        </div>
+      )}
+
+      {/* Upcoming Exam Announcements & Pre-registration */}
+      {upcoming.length > 0 && (
+        <section className="glass-panel p-5 space-y-4">
+          <h3 className="font-bold text-base flex items-center gap-2">
+            <BellRing className="w-4 h-4 text-amber-400" />
+            <span>{t('announcements.upcoming_title')}</span>
+          </h3>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+            {upcoming.map((exam) => (
+              <div key={exam.id} className="glass-card-subtle p-4 flex flex-col justify-between gap-3">
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="glass-badge text-[11px]">
+                      {isRtl ? exam.field?.nameFa : exam.field?.nameEn}
+                    </span>
+                    {(exam.examDateLabelFa || exam.examDateLabelEn) && (
+                      <span className="glass-badge !bg-amber-500/15 !text-amber-400 text-[11px]">
+                        <Calendar className="w-3 h-3" />
+                        {isRtl ? exam.examDateLabelFa : exam.examDateLabelEn}
+                      </span>
+                    )}
+                  </div>
+                  <div className="font-bold text-sm">{isRtl ? exam.titleFa : exam.titleEn}</div>
+                  <p className="text-xs text-[var(--text-muted)] line-clamp-2">
+                    {isRtl ? exam.descriptionFa : exam.descriptionEn}
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--glass-border-strong)]">
+                  <span className="text-[11px] text-[var(--text-muted)] flex items-center gap-1">
+                    <Users className="w-3.5 h-3.5" />
+                    {t('announcements.registered_count', { count: exam.registrationCount || 0 })}
+                  </span>
+
+                  <button
+                    type="button"
+                    disabled={busyExamId === exam.id}
+                    onClick={() => handleTogglePreRegister(exam)}
+                    className={`glass-button !py-1.5 !px-3 text-xs ${
+                      exam.isRegistered ? '!bg-emerald-500/15 !text-emerald-400 !border-emerald-500/30' : 'primary'
+                    }`}
+                  >
+                    {exam.isRegistered ? (
+                      <>
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>{t('announcements.registered')}</span>
+                      </>
+                    ) : (
+                      <>
+                        <BellRing className="w-3.5 h-3.5" />
+                        <span>{t('announcements.pre_register')}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {canSeeOwnResults && (
         <>

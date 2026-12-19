@@ -32,6 +32,11 @@ const updateUserStatusSchema = z.object({
   status: z.enum(['ACTIVE', 'SUSPENDED', 'LOCKED']),
 });
 
+const updateUserFieldSchema = z.object({
+  fieldId: z.number().int().positive().nullable(),
+  specialty: z.string().trim().max(120).nullable().optional(),
+});
+
 module.exports = {
   createRoleSchema,
   updateRoleSchema,
@@ -39,4 +44,5 @@ module.exports = {
   updateRoleMenusSchema,
   assignUserRolesSchema,
   updateUserStatusSchema,
+  updateUserFieldSchema,
 };

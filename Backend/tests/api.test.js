@@ -1,0 +1,289 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createApp } = require('../app');
+const { prisma } = require('../config/db');
+const { parsePositiveInt, parseOptionalPositiveInt } = require('../utils/params');
+const questionService = require('../services/questionService');
+const examService = require('../services/examService');
+const gradingService = require('../services/gradingService');
+const ticketService = require('../services/ticketService');
+
+async function withServer(fn) {
+  const app = createApp();
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  const addr = server.address();
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  try {
+    await fn(baseUrl);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+function patchMethod(target, key, impl, restores) {
+  const original = target[key];
+  target[key] = impl;
+  restores.push(() => {
+    target[key] = original;
+  });
+}
+
+test('parsePositiveInt and parseOptionalPositiveInt reject invalid inputs', () => {
+  assert.equal(parsePositiveInt('42', 'id'), 42);
+  assert.equal(parsePositiveInt(7, 'id'), 7);
+  for (const bad of ['0', '-5', 'abc', '12.5', '12abc', '', null, undefined]) {
+    assert.throws(() => parsePositiveInt(bad, 'id'), (err) => err.statusCode === 400 && err.code === 'INVALID_ID');
+  }
+
+  assert.equal(parseOptionalPositiveInt('15'), 15);
+  assert.equal(parseOptionalPositiveInt('0'), undefined);
+  assert.equal(parseOptionalPositiveInt('abc'), undefined);
+  assert.equal(parseOptionalPositiveInt(''), undefined);
+});
+
+test('HTTP routes handle health, malformed JSON, auth guard, and 404 properly', async () => {
+  await withServer(async (baseUrl) => {
+    const healthRes = await fetch(`${baseUrl}/api/health`);
+    assert.equal(healthRes.status, 200);
+    const healthBody = await healthRes.json();
+    assert.equal(healthBody.success, true);
+    assert.equal(healthBody.service, 'Porsino API');
+
+    const badJsonRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{"identifier": bad}',
+    });
+    assert.equal(badJsonRes.status, 400);
+    const badJsonBody = await badJsonRes.json();
+    assert.equal(badJsonBody.code, 'INVALID_JSON');
+
+    const notifRes = await fetch(`${baseUrl}/api/notifications`);
+    assert.equal(notifRes.status, 401);
+
+    const attemptRes = await fetch(`${baseUrl}/api/exams/attempts/abc`);
+    assert.equal(attemptRes.status, 401);
+
+    const notFoundRes = await fetch(`${baseUrl}/api/does-not-exist`);
+    assert.equal(notFoundRes.status, 404);
+    const notFoundBody = await notFoundRes.json();
+    assert.equal(notFoundBody.code, 'ROUTE_NOT_FOUND');
+  });
+});
+
+test('questionService enforces field scope on update and archive/delete', async () => {
+  const restores = [];
+  try {
+    patchMethod(
+      prisma.question,
+      'findUnique',
+      async () => ({ id: 10, fieldId: 2, _count: { attemptAnswers: 0, examQuestions: 0 } }),
+      restores,
+    );
+
+    const designer = { id: 5, isAdmin: false, fieldId: 1 };
+    await assert.rejects(
+      () => questionService.updateQuestion(10, { textFa: 'تغییر' }, designer, {}),
+      (err) => err.statusCode === 403 && err.code === 'FIELD_SCOPE_DENIED',
+    );
+    await assert.rejects(
+      () => questionService.archiveOrDeleteQuestion(10, designer, {}),
+      (err) => err.statusCode === 403 && err.code === 'FIELD_SCOPE_DENIED',
+    );
+  } finally {
+    restores.reverse().forEach((fn) => fn());
+  }
+});
+
+test('examService enforces field scope and constrains createOfficialExam question lookup', async () => {
+  const restores = [];
+  let capturedQuestionWhere = null;
+  try {
+    const designerField1 = { id: 5, isAdmin: false, fieldId: 1 };
+    await assert.rejects(
+      () =>
+        examService.createOfficialExam(
+          { titleFa: 'آزمون', titleEn: 'Exam', fieldId: 2, questionIds: [1], durationMinutes: 30, negativeRatio: 3 },
+          designerField1,
+          {},
+        ),
+      (err) => err.statusCode === 403 && err.code === 'FIELD_SCOPE_DENIED',
+    );
+
+    patchMethod(
+      prisma.question,
+      'findMany',
+      async ({ where }) => {
+        capturedQuestionWhere = where;
+        return [];
+      },
+      restores,
+    );
+    await assert.rejects(
+      () =>
+        examService.createOfficialExam(
+          { titleFa: 'آزمون', titleEn: 'Exam', fieldId: 1, questionIds: [99], durationMinutes: 30, negativeRatio: 3 },
+          designerField1,
+          {},
+        ),
+      (err) => err.statusCode === 400 && err.code === 'NO_VALID_QUESTIONS',
+    );
+    assert.equal(capturedQuestionWhere.fieldId, 1);
+
+    patchMethod(
+      prisma.exam,
+      'findUnique',
+      async () => ({ id: 9, mode: 'OFFICIAL', isPublished: true, fieldId: 2, _count: { questions: 5 } }),
+      restores,
+    );
+    await assert.rejects(
+      () => examService.startOfficialExam(9, designerField1),
+      (err) => err.statusCode === 403 && err.code === 'FIELD_SCOPE_DENIED',
+    );
+  } finally {
+    restores.reverse().forEach((fn) => fn());
+  }
+});
+
+test('gradingService enforces field scope and examQuestion membership', async () => {
+  const restores = [];
+  try {
+    patchMethod(
+      prisma.examAttempt,
+      'findUnique',
+      async () => ({ id: 7, examId: 3, exam: { id: 3, fieldId: 2, mode: 'OFFICIAL', createdById: 99 } }),
+      restores,
+    );
+    patchMethod(prisma.examQuestion, 'findUnique', async () => null, restores);
+
+    const graderField1 = { id: 6, isAdmin: false, fieldId: 1 };
+    await assert.rejects(
+      () =>
+        gradingService.gradeAnswer({
+          attemptId: 7,
+          questionId: 12,
+          graderUser: graderField1,
+          manualScore: 0.5,
+          finalizeAttempt: false,
+          req: {},
+        }),
+      (err) => err.statusCode === 403 && err.code === 'FIELD_SCOPE_DENIED',
+    );
+
+    const graderField2 = { id: 6, isAdmin: false, fieldId: 2 };
+    await assert.rejects(
+      () =>
+        gradingService.gradeAnswer({
+          attemptId: 7,
+          questionId: 999,
+          graderUser: graderField2,
+          manualScore: 0.5,
+          finalizeAttempt: false,
+          req: {},
+        }),
+      (err) => err.statusCode === 400 && err.code === 'QUESTION_NOT_IN_EXAM',
+    );
+  } finally {
+    restores.reverse().forEach((fn) => fn());
+  }
+});
+
+test('ticketService verifies attempt ownership and notifies on public staff reply', async () => {
+  const restores = [];
+  const notifications = [];
+  try {
+    patchMethod(prisma.examAttempt, 'findUnique', async () => ({ id: 50, userId: 999 }), restores);
+    await assert.rejects(
+      () =>
+        ticketService.createTicket(
+          { id: 10, isAdmin: false, permissions: [] },
+          { category: 'SCORE_APPEAL', priority: 'NORMAL', subject: 'Appeal', body: 'Reason', attemptId: 50 },
+          {},
+        ),
+      (err) => err.statusCode === 403 && err.code === 'FORBIDDEN',
+    );
+
+    patchMethod(
+      prisma.supportTicket,
+      'findUnique',
+      async () => ({ id: 20, userId: 10, subject: 'Test Ticket', assignedToId: null }),
+      restores,
+    );
+    patchMethod(
+      prisma,
+      '$transaction',
+      async (cb) =>
+        cb({
+          ticketMessage: { create: async ({ data }) => ({ id: 1, ...data }) },
+          supportTicket: { update: async () => ({}) },
+        }),
+      restores,
+    );
+    patchMethod(
+      prisma.notification,
+      'create',
+      async ({ data }) => {
+        notifications.push(data);
+        return { id: 1, ...data };
+      },
+      restores,
+    );
+    patchMethod(prisma.securityAuditLog, 'create', async () => ({ id: 1 }), restores);
+
+    const staff = { id: 4, isAdmin: false, permissions: ['tickets.view_all'] };
+    await ticketService.replyTicket(20, staff, { body: 'Internal note', isInternal: true }, {});
+    assert.equal(notifications.length, 0);
+
+    await ticketService.replyTicket(20, staff, { body: 'Public reply', isInternal: false }, {});
+    assert.equal(notifications.length, 1);
+    assert.equal(notifications[0].userId, 10);
+    assert.equal(notifications[0].type, 'SYSTEM');
+  } finally {
+    restores.reverse().forEach((fn) => fn());
+  }
+});
+
+test('examService.syncAttemptBatch emits explicit PostgreSQL casts in raw SQL', async () => {
+  const restores = [];
+  let capturedSql = '';
+  try {
+    patchMethod(
+      prisma.examAttempt,
+      'findUnique',
+      async () => ({
+        id: 1,
+        userId: 10,
+        examId: 2,
+        status: 'IN_PROGRESS',
+        deadlineAt: new Date(Date.now() + 60_000),
+        tabSwitchCount: 0,
+        blurEvents: [],
+      }),
+      restores,
+    );
+    patchMethod(prisma.examQuestion, 'findMany', async () => [{ questionId: 5 }], restores);
+    patchMethod(
+      prisma,
+      '$executeRaw',
+      async (strings, ...values) => {
+        const joined = values[0];
+        const joinedText = joined?.sql || (Array.isArray(joined?.strings) ? joined.strings.join('?') : String(joined));
+        capturedSql = Array.isArray(strings) ? `${strings[0]}${joinedText}${strings[1] || ''}` : String(strings);
+        return 1;
+      },
+      restores,
+    );
+
+    const res = await examService.syncAttemptBatch(1, 10, {
+      answers: [{ questionId: 5, selectedOption: null, textAnswer: 'hello', isFlagged: true }],
+    });
+    assert.equal(res.syncedCount, 1);
+    assert.match(capturedSql, /::int/);
+    assert.match(capturedSql, /::text/);
+    assert.match(capturedSql, /::boolean/);
+    assert.match(capturedSql, /::timestamp\(3\)/);
+  } finally {
+    restores.reverse().forEach((fn) => fn());
+  }
+});

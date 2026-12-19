@@ -1,5 +1,6 @@
 const asyncHandler = require('express-async-handler');
 const ticketService = require('../services/ticketService');
+const { parsePositiveInt } = require('../utils/params');
 
 const getTickets = asyncHandler(async (req, res) => {
   const tickets = await ticketService.listTickets(req.user);
@@ -7,18 +8,18 @@ const getTickets = asyncHandler(async (req, res) => {
 });
 
 const createTicket = asyncHandler(async (req, res) => {
-  const ticket = await ticketService.createTicket(req.user.id, req.body, req);
+  const ticket = await ticketService.createTicket(req.user, req.body, req);
   res.status(201).json({ success: true, ticket });
 });
 
 const replyTicket = asyncHandler(async (req, res) => {
-  const message = await ticketService.replyTicket(Number(req.params.id), req.user, req.body, req);
+  const message = await ticketService.replyTicket(parsePositiveInt(req.params.id, 'id'), req.user, req.body, req);
   res.status(201).json({ success: true, message });
 });
 
 const updateStatus = asyncHandler(async (req, res) => {
   const ticket = await ticketService.updateTicketStatus(
-    Number(req.params.id),
+    parsePositiveInt(req.params.id, 'id'),
     req.user,
     req.body.status,
     req,

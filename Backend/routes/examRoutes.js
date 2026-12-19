@@ -24,6 +24,13 @@ router.get(
   requireAnyPermission('exams.take', 'exams.create', 'exams.manage'),
   examController.getOfficialExams,
 );
+router.get(
+  '/upcoming',
+  requireAnyPermission('dashboard.view', 'exams.take', 'exams.create', 'exams.manage'),
+  examController.getUpcomingExams,
+);
+router.post('/official/:id/register', requireAnyPermission('exams.take', 'dashboard.view'), examController.registerForExam);
+router.delete('/official/:id/register', requireAnyPermission('exams.take', 'dashboard.view'), examController.unregisterFromExam);
 router.post(
   '/official',
   requirePermissions('exams.create'),

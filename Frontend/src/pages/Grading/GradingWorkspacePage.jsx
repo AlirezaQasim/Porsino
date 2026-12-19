@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, ClipboardCheck } from 'lucide-react';
+import { Calendar, Check, ClipboardCheck, GraduationCap, Layers, User } from 'lucide-react';
 import AppShell from '../../components/layout/AppShell';
 import { useTheme } from '../../context/themecontext';
 import { apiRequest } from '../../services/api';
@@ -66,6 +66,14 @@ export default function GradingWorkspacePage() {
     }
   };
 
+  const formatDate = (val) => {
+    if (!val) return '—';
+    return new Date(val).toLocaleString(isRtl ? 'fa-IR' : 'en-US', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    });
+  };
+
   return (
     <AppShell title={t('grading.title')}>
       <div className="glass-panel p-4 text-xs sm:text-sm text-[var(--text-muted)]">{t('grading.subtitle')}</div>
@@ -80,34 +88,82 @@ export default function GradingWorkspacePage() {
       )}
 
       <div className="grid lg:grid-cols-3 gap-4">
-        <div className="glass-panel p-4 space-y-2.5 h-fit">
+        {/* Queue Cards */}
+        <div className="glass-panel p-4 space-y-3 h-fit">
           {queue.length === 0 ? (
             <div className="text-sm text-[var(--text-muted)]">{t('no_data')}</div>
           ) : (
-            queue.map((item) => (
-              <button
-                type="button"
-                key={item.id}
-                onClick={() => openAttempt(item.id)}
-                className={`w-full text-start glass-card-subtle p-3.5 space-y-1 cursor-pointer ${
-                  selectedReport?.id === item.id ? 'ring-2 ring-[var(--primary)]' : ''
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-sm">{item.candidate?.fullName || item.candidate?.username}</span>
-                  <span className="glass-badge text-[10px]">{t(`report.${item.status}`, { defaultValue: item.status })}</span>
-                </div>
-                <div className="text-xs text-[var(--text-muted)] truncate">
-                  {isRtl ? item.exam?.titleFa : item.exam?.titleEn}
-                </div>
-                <div className="text-xs text-[var(--primary)] font-semibold" dir="ltr">
-                  {item.negativePercentage}%
-                </div>
-              </button>
-            ))
+            queue.map((item) => {
+              const candidateField = item.candidate?.field || item.exam?.field;
+              const cohortLabel =
+                (isRtl
+                  ? item.exam?.examDateLabelFa || item.exam?.questionGroup?.examDateLabelFa
+                  : item.exam?.examDateLabelEn || item.exam?.questionGroup?.examDateLabelEn) ||
+                formatDate(item.submittedAt || item.startedAt);
+
+              return (
+                <button
+                  type="button"
+                  key={item.id}
+                  onClick={() => openAttempt(item.id)}
+                  className={`w-full text-start glass-card-subtle p-4 space-y-2.5 cursor-pointer ${
+                    selectedReport?.id === item.id ? 'ring-2 ring-[var(--primary)] bg-[var(--primary-soft)]' : ''
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="font-bold text-sm leading-snug">
+                      {item.candidate?.fullName || item.candidate?.username}
+                    </div>
+                    <span className="glass-badge text-[10px] shrink-0">
+                      {t(`report.${item.status}`, { defaultValue: item.status })}
+                    </span>
+                  </div>
+
+                  <div className="text-xs text-[var(--text-muted)] space-y-1">
+                    <div className="flex items-center gap-1.5">
+                      <GraduationCap className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                      <span className="truncate">
+                        {isRtl ? candidateField?.nameFa : candidateField?.nameEn}
+                        {candidateField?.code ? ` (#${candidateField.code})` : ''}
+                      </span>
+                    </div>
+                    {item.candidate?.specialty && (
+                      <div className="text-[11px] text-[var(--text-soft)] ps-5 truncate">
+                        {t('grading.candidate_specialty')}: {item.candidate.specialty}
+                      </div>
+                    )}
+                    <div className="flex items-center gap-1.5">
+                      <Layers className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span className="truncate">{isRtl ? item.exam?.titleFa : item.exam?.titleEn}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5 text-[var(--primary)] shrink-0" />
+                      <span>{cohortLabel}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2 border-t border-[var(--glass-border-strong)]">
+                    <span className="text-[11px] text-[var(--text-soft)]">
+                      {item.shortAnswerPending > 0
+                        ? t('grading.short_pending', { count: item.shortAnswerPending })
+                        : t('grading.open_sheet')}
+                    </span>
+                    <span
+                      className={`text-sm font-extrabold ${
+                        item.negativePercentage < 0 ? 'text-red-500' : 'text-[var(--primary)]'
+                      }`}
+                      dir="ltr"
+                    >
+                      {item.negativePercentage}%
+                    </span>
+                  </div>
+                </button>
+              );
+            })
           )}
         </div>
 
+        {/* Opened Submission Detail */}
         <div className="lg:col-span-2 glass-panel p-5 space-y-4">
           {!selectedReport ? (
             <div className="text-center py-12 text-sm text-[var(--text-muted)] space-y-2">
@@ -115,63 +171,105 @@ export default function GradingWorkspacePage() {
               <div>{t('grading.open_sheet')}</div>
             </div>
           ) : (
-            selectedReport.items.map((item) => (
-              <div key={item.questionId} className="glass-card-subtle p-4 space-y-3">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="glass-badge">
-                    #{item.orderIndex} • {item.type}
-                  </span>
-                  <span>{isRtl ? item.subject?.nameFa : item.subject?.nameEn}</span>
+            <>
+              <div className="glass-card-subtle p-4 grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                <div className="space-y-0.5">
+                  <div className="text-[var(--text-soft)] flex items-center gap-1">
+                    <User className="w-3.5 h-3.5" />
+                    <span>{selectedReport.candidate?.username}</span>
+                  </div>
+                  <div className="font-bold text-sm">
+                    {selectedReport.candidate?.fullName || selectedReport.candidate?.username}
+                  </div>
                 </div>
-                <p className="text-sm font-medium">{isRtl ? item.textFa : item.textEn || item.textFa}</p>
 
-                {item.type === 'SHORT_ANSWER' ? (
-                  <div className="space-y-3 pt-2 border-t border-[var(--glass-border-strong)]">
-                    <div className="p-3 rounded-xl bg-slate-500/10 text-xs sm:text-sm">
-                      <strong>{t('report.your_answer')}: </strong>
-                      {item.textAnswer || '—'}
-                    </div>
-                    <div className="p-3 rounded-xl bg-[var(--primary-soft)] text-xs">
-                      <strong>{t('report.explanation')}: </strong>
-                      {isRtl ? item.sampleAnswerFa : item.sampleAnswerEn || item.sampleAnswerFa}
-                    </div>
-                    <div className="grid sm:grid-cols-3 gap-2">
-                      <input
-                        type="number"
-                        step="0.1"
-                        min={0}
-                        max={1}
-                        dir="ltr"
-                        className="glass-input"
-                        placeholder={t('grading.score_fraction')}
-                        value={scores[item.questionId] ?? 0}
-                        onChange={(e) => setScores({ ...scores, [item.questionId]: e.target.value })}
-                      />
-                      <input
-                        type="text"
-                        className="glass-input sm:col-span-2"
-                        placeholder={t('grading.note')}
-                        value={notes[item.questionId] ?? ''}
-                        onChange={(e) => setNotes({ ...notes, [item.questionId]: e.target.value })}
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleGrade(item.questionId)}
-                      className="glass-button primary !py-2 text-xs"
-                    >
-                      <Check className="w-3.5 h-3.5" />
-                      <span>{t('grading.finalize')}</span>
-                    </button>
+                <div className="space-y-0.5">
+                  <div className="text-[var(--text-soft)]">{t('grading.candidate_field')}</div>
+                  <div className="font-semibold">
+                    {isRtl
+                      ? (selectedReport.candidate?.field || selectedReport.exam?.field)?.nameFa
+                      : (selectedReport.candidate?.field || selectedReport.exam?.field)?.nameEn}
                   </div>
-                ) : (
-                  <div className="text-xs text-[var(--text-muted)]">
-                    {t('report.your_answer')}: <strong>{item.selectedOption || '—'}</strong> •{' '}
-                    {t('report.correct_answer')}: <strong className="text-emerald-500">{item.correctOption}</strong>
+                  {selectedReport.candidate?.specialty && (
+                    <div className="text-[11px] text-[var(--text-muted)]">{selectedReport.candidate.specialty}</div>
+                  )}
+                </div>
+
+                <div className="space-y-0.5">
+                  <div className="text-[var(--text-soft)]">{t('grading.cohort')}</div>
+                  <div className="font-semibold truncate">
+                    {isRtl ? selectedReport.exam?.titleFa : selectedReport.exam?.titleEn}
                   </div>
-                )}
+                </div>
+
+                <div className="space-y-0.5">
+                  <div className="text-[var(--text-soft)]">{t('grading.submitted_at')}</div>
+                  <div className="font-semibold">
+                    {formatDate(selectedReport.submittedAt || selectedReport.startedAt)}
+                  </div>
+                </div>
               </div>
-            ))
+
+              {selectedReport.items.map((item) => (
+                <div key={item.questionId} className="glass-card-subtle p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2 text-xs flex-wrap">
+                    <span className="glass-badge">
+                      #{item.orderIndex} • {item.type}
+                    </span>
+                    <span className="text-[var(--text-muted)]">
+                      {isRtl ? item.subject?.nameFa : item.subject?.nameEn}
+                    </span>
+                  </div>
+                  <p className="text-sm font-medium">{isRtl ? item.textFa : item.textEn || item.textFa}</p>
+
+                  {item.type === 'SHORT_ANSWER' ? (
+                    <div className="space-y-3 pt-2 border-t border-[var(--glass-border-strong)]">
+                      <div className="p-3 rounded-xl bg-slate-500/10 text-xs sm:text-sm">
+                        <strong>{t('report.your_answer')}: </strong>
+                        {item.textAnswer || '—'}
+                      </div>
+                      <div className="p-3 rounded-xl bg-[var(--primary-soft)] text-xs">
+                        <strong>{t('report.explanation')}: </strong>
+                        {isRtl ? item.sampleAnswerFa : item.sampleAnswerEn || item.sampleAnswerFa}
+                      </div>
+                      <div className="grid sm:grid-cols-3 gap-2">
+                        <input
+                          type="number"
+                          step="0.1"
+                          min={0}
+                          max={1}
+                          dir="ltr"
+                          className="glass-input"
+                          placeholder={t('grading.score_fraction')}
+                          value={scores[item.questionId] ?? 0}
+                          onChange={(e) => setScores({ ...scores, [item.questionId]: e.target.value })}
+                        />
+                        <input
+                          type="text"
+                          className="glass-input sm:col-span-2"
+                          placeholder={t('grading.note')}
+                          value={notes[item.questionId] ?? ''}
+                          onChange={(e) => setNotes({ ...notes, [item.questionId]: e.target.value })}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleGrade(item.questionId)}
+                        className="glass-button primary !py-2 text-xs"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>{t('grading.finalize')}</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="text-xs text-[var(--text-muted)]">
+                      {t('report.your_answer')}: <strong>{item.selectedOption || '—'}</strong> •{' '}
+                      {t('report.correct_answer')}: <strong className="text-emerald-500">{item.correctOption}</strong>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </>
           )}
         </div>
       </div>

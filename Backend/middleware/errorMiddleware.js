@@ -69,7 +69,15 @@ function errorHandler(err, req, res, _next) {
     });
   }
 
-  const statusCode = err?.statusCode || 500;
+  if (err && err.type === 'entity.parse.failed') {
+    return res.status(400).json({
+      success: false,
+      code: 'INVALID_JSON',
+      message: 'Malformed JSON request body.',
+    });
+  }
+
+  const statusCode = err?.statusCode || err?.status || 500;
   if (statusCode >= 500) {
     console.error('[SERVER_ERROR]', err);
   }

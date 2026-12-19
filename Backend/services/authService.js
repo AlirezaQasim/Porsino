@@ -39,7 +39,7 @@ async function generateUniqueUsername(email) {
   return `${base}_${crypto.randomBytes(3).toString('hex')}`;
 }
 
-async function registerUser({ username, email, password, fullName, preferredLang = 'fa', req }) {
+async function registerUser({ username, email, password, fullName, preferredLang = 'fa', fieldId = null, specialty = null, req }) {
   const normalizedEmail = normalizeEmail(email);
   const cleanUsername = username.trim();
 
@@ -69,6 +69,8 @@ async function registerUser({ username, email, password, fullName, preferredLang
       fullName: fullName || cleanUsername,
       password: hashedPassword,
       preferredLang,
+      fieldId: fieldId || null,
+      specialty: specialty || null,
       userRoles: {
         create: {
           roleId: studentRole.id,
@@ -385,6 +387,8 @@ async function updateProfile(userId, payload, req) {
       ...(payload.fullName !== undefined ? { fullName: payload.fullName } : {}),
       ...(payload.preferredLang !== undefined ? { preferredLang: payload.preferredLang } : {}),
       ...(payload.avatar !== undefined ? { avatar: payload.avatar } : {}),
+      ...(payload.fieldId !== undefined ? { fieldId: payload.fieldId } : {}),
+      ...(payload.specialty !== undefined ? { specialty: payload.specialty } : {}),
     },
   });
 

@@ -211,10 +211,13 @@ async function listUsers({ search = '', roleCode = '' } = {}) {
       username: true,
       email: true,
       fullName: true,
+      fieldId: true,
+      specialty: true,
       status: true,
       emailVerifiedAt: true,
       lastLoginAt: true,
       createdAt: true,
+      field: { select: { id: true, code: true, nameFa: true, nameEn: true } },
       userRoles: {
         where: { isActive: true },
         include: {
@@ -230,6 +233,9 @@ async function listUsers({ search = '', roleCode = '' } = {}) {
     username: u.username,
     email: u.email,
     fullName: u.fullName,
+    fieldId: u.fieldId,
+    field: u.field,
+    specialty: u.specialty,
     status: u.status,
     emailVerifiedAt: u.emailVerifiedAt,
     lastLoginAt: u.lastLoginAt,
@@ -320,6 +326,31 @@ async function updateUserStatus(targetUserId, status, actorId, req) {
   return updated;
 }
 
+async function updateUserField(targetUserId, { fieldId, specialty = null }, actorId, req) {
+  const updated = await prisma.user.update({
+    where: { id: targetUserId },
+    data: { fieldId, specialty },
+    select: {
+      id: true,
+      username: true,
+      fieldId: true,
+      specialty: true,
+      field: { select: { id: true, code: true, nameFa: true, nameEn: true } },
+    },
+  });
+
+  await logAudit({
+    actorId,
+    action: 'USER_FIELD_UPDATED',
+    targetType: 'User',
+    targetId: targetUserId,
+    req,
+    metadata: { fieldId, specialty },
+  });
+
+  return updated;
+}
+
 async function listAuditLogs(limit = 80) {
   return prisma.securityAuditLog.findMany({
     take: Math.min(200, Math.max(10, Number(limit) || 80)),
@@ -341,5 +372,6 @@ module.exports = {
   listUsers,
   assignUserRoles,
   updateUserStatus,
+  updateUserField,
   listAuditLogs,
 };

@@ -10,6 +10,7 @@ const {
   updateRoleMenusSchema,
   assignUserRolesSchema,
   updateUserStatusSchema,
+  updateUserFieldSchema,
 } = require('../validators/rbacValidators');
 
 const router = express.Router();
@@ -47,6 +48,12 @@ router.patch(
   requirePermissions('users.manage_status'),
   validateBody(updateUserStatusSchema),
   rbacController.updateUserStatus,
+);
+router.patch(
+  '/users/:id/field',
+  requirePermissions('users.manage_status'),
+  validateBody(updateUserFieldSchema),
+  rbacController.updateUserField,
 );
 
 router.get('/audit-logs', requirePermissions('audit.view'), rbacController.getAuditLogs);

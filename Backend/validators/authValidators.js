@@ -6,6 +6,8 @@ const registerSchema = z.object({
   password: z.string().min(8).max(128),
   fullName: z.string().trim().min(2).max(100).optional(),
   preferredLang: z.enum(['fa', 'en']).optional(),
+  fieldId: z.number().int().positive().nullable().optional(),
+  specialty: z.string().trim().max(120).nullable().optional(),
 });
 
 const loginSchema = z.object({
@@ -38,6 +40,8 @@ const updateProfileSchema = z.object({
   fullName: z.string().trim().min(2).max(100).nullable().optional(),
   preferredLang: z.enum(['fa', 'en']).optional(),
   avatar: z.string().trim().max(255).nullable().optional(),
+  fieldId: z.number().int().positive().nullable().optional(),
+  specialty: z.string().trim().max(120).nullable().optional(),
 });
 
 const changePasswordSchema = z.object({

@@ -1,21 +1,25 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Lock, Mail, User, UserCheck } from 'lucide-react';
+import { GraduationCap, Lock, Mail, User, UserCheck } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/themecontext';
 import { Link, useNavigate } from '../../lib/router';
+import { apiRequest } from '../../services/api';
 import ThemeLangControls from '../../components/common/ThemeLangControls';
 
 export default function SignupPage() {
   const { t } = useTranslation();
   const { register, isLoggedIn } = useAuth();
-  const { currentLanguage } = useTheme();
+  const { currentLanguage, isRtl } = useTheme();
   const navigate = useNavigate();
 
+  const [fields, setFields] = useState([]);
   const [form, setForm] = useState({
     fullName: '',
     username: '',
     email: '',
+    fieldId: '',
+    specialty: '',
     password: '',
     confirmPassword: '',
   });
@@ -25,6 +29,12 @@ export default function SignupPage() {
   useEffect(() => {
     if (isLoggedIn) navigate('/dashboard');
   }, [isLoggedIn, navigate]);
+
+  useEffect(() => {
+    apiRequest('/api/exams/taxonomy')
+      .then((res) => setFields(res.fields || []))
+      .catch(() => {});
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -42,6 +52,8 @@ export default function SignupPage() {
         email: form.email,
         password: form.password,
         preferredLang: currentLanguage,
+        fieldId: form.fieldId ? Number(form.fieldId) : null,
+        specialty: form.specialty.trim() || null,
       });
       navigate('/dashboard');
     } catch (err) {
@@ -107,6 +119,28 @@ export default function SignupPage() {
               required
             />
           </div>
+          <div className="relative">
+            <GraduationCap className="w-4 h-4 absolute top-1/2 -translate-y-1/2 start-3.5 text-[var(--text-soft)]" />
+            <select
+              className="glass-input !ps-10"
+              value={form.fieldId}
+              onChange={(e) => setForm({ ...form, fieldId: e.target.value })}
+            >
+              <option value="">{t('profile.field_label')}</option>
+              {fields.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {isRtl ? f.nameFa : f.nameEn}
+                </option>
+              ))}
+            </select>
+          </div>
+          <input
+            type="text"
+            className="glass-input"
+            placeholder={t('profile.specialty_placeholder')}
+            value={form.specialty}
+            onChange={(e) => setForm({ ...form, specialty: e.target.value })}
+          />
           <div className="relative">
             <Lock className="w-4 h-4 absolute top-1/2 -translate-y-1/2 start-3.5 text-[var(--text-soft)]" />
             <input

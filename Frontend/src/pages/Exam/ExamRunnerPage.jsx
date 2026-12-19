@@ -12,6 +12,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import ProtectedRoute from '../../components/common/ProtectedRoute';
+import GlassModal from '../../components/common/GlassModal';
 import { useTheme } from '../../context/themecontext';
 import { useNavigate } from '../../lib/router';
 import { apiRequest } from '../../services/api';
@@ -37,6 +38,7 @@ export default function ExamRunnerPage({ attemptId }) {
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [tabSwitches, setTabSwitches] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [error, setError] = useState('');
   const [syncState, setSyncState] = useState('saved'); // 'saved' | 'saving' | 'pending' | 'offline'
   const [pendingCount, setPendingCount] = useState(0);
@@ -48,6 +50,7 @@ export default function ExamRunnerPage({ attemptId }) {
   const retryCountRef = useRef(0);
   const syncTimerRef = useRef(null);
   const attemptActiveRef = useRef(false);
+  const lastBlurAtRef = useRef(0);
 
   const persistLocalDraft = useCallback(async () => {
     await saveExamDraft(attemptId, {
@@ -247,17 +250,16 @@ export default function ExamRunnerPage({ attemptId }) {
   useEffect(() => {
     if (!attempt) return;
     const timer = setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          handleSubmitExam();
-          return 0;
-        }
-        return prev - 1;
-      });
+      setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => clearInterval(timer);
-  }, [attempt, handleSubmitExam]);
+  }, [attempt]);
+
+  useEffect(() => {
+    if (attempt && secondsLeft === 0 && attemptActiveRef.current && !submitting) {
+      handleSubmitExam();
+    }
+  }, [attempt, secondsLeft, submitting, handleSubmitExam]);
 
   // Periodic background flush (every 10s if dirty)
   useEffect(() => {
@@ -325,9 +327,12 @@ export default function ExamRunnerPage({ attemptId }) {
   useEffect(() => {
     if (!attempt) return;
     const queueBlur = (eventType) => {
+      const now = Date.now();
+      if (now - lastBlurAtRef.current < 500) return;
+      lastBlurAtRef.current = now;
       blurQueueRef.current = [
         ...blurQueueRef.current.slice(-99),
-        { eventType, at: new Date().toISOString() },
+        { eventType, at: new Date(now).toISOString() },
       ];
       setTabSwitches((prev) => prev + 1);
       persistLocalDraft();
@@ -442,7 +447,7 @@ export default function ExamRunnerPage({ attemptId }) {
   return (
     <ProtectedRoute requiredPermissions={['exams.take']}>
       <div className="min-h-screen max-w-6xl mx-auto p-3 sm:p-6 space-y-4">
-        <header className="glass-panel-elevated px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 sticky top-3 z-20">
+        <header className="glass-panel-elevated px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 sticky top-3 z-30">
           <div className="min-w-0 space-y-1">
             <h1 className="font-bold text-sm sm:text-base truncate">
               {isRtl ? attempt.titleFa : attempt.titleEn}
@@ -474,11 +479,7 @@ export default function ExamRunnerPage({ attemptId }) {
             <button
               type="button"
               disabled={submitting}
-              onClick={() => {
-                if (window.confirm(t('exam.confirm_submit'))) {
-                  handleSubmitExam();
-                }
-              }}
+              onClick={() => setShowSubmitModal(true)}
               className="glass-button primary !py-2"
             >
               <CheckCircle className="w-4 h-4" />
@@ -622,6 +623,38 @@ export default function ExamRunnerPage({ attemptId }) {
             </div>
           </aside>
         </div>
+
+        <GlassModal
+          open={showSubmitModal}
+          title={t('exam.submit_exam')}
+          onClose={() => {
+            if (!submitting) setShowSubmitModal(false);
+          }}
+        >
+          <p className="text-sm text-[var(--text-muted)] leading-relaxed">{t('exam.confirm_submit')}</p>
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => setShowSubmitModal(false)}
+              className="glass-button"
+            >
+              {t('cancel')}
+            </button>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => {
+                setShowSubmitModal(false);
+                handleSubmitExam();
+              }}
+              className="glass-button primary"
+            >
+              <CheckCircle className="w-4 h-4" />
+              <span>{t('exam.submit_exam')}</span>
+            </button>
+          </div>
+        </GlassModal>
       </div>
     </ProtectedRoute>
   );

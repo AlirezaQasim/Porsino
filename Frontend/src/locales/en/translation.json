@@ -147,6 +147,7 @@
     "explanation": "Solution Explanation",
     "grader_note": "Grader Note",
     "appeal_button": "Appeal Question / Score",
+    "appeal_placeholder": "Describe the issue or reason for your appeal...",
     "print_report": "Print Report Card",
     "PENDING_GRADING": "Pending Grader Review",
     "GRADED": "Finalized",
@@ -160,7 +161,16 @@
     "year": "Exam Year",
     "source": "Source Reference",
     "type_mcq": "Multiple Choice",
-    "type_short": "Short Answer"
+    "type_short": "Short Answer",
+    "groups_title": "Question Groups / Exam Cohorts",
+    "create_group": "Create Question Group",
+    "all_groups": "All Groups",
+    "ungrouped": "Ungrouped",
+    "group_label": "Question Group / Cohort",
+    "date_label_fa": "Persian Date Label (e.g. ۲۰ تیر ۱۴۰۵)",
+    "date_label_en": "English Date Label (e.g. 20 Tir 1405)",
+    "create_exam_from_group": "Create Upcoming Exam from Group",
+    "enable_prereg": "Enable pre-registration & announcement"
   },
   "grading": {
     "title": "Grader Evaluation Desk",
@@ -168,7 +178,28 @@
     "score_fraction": "Score (0 to 1)",
     "note": "Feedback for Candidate",
     "finalize": "Save Grade & Finalize",
-    "open_sheet": "Review Submission"
+    "open_sheet": "Review Submission",
+    "candidate_field": "Candidate Field",
+    "candidate_specialty": "Specialty",
+    "exam_date": "Exam Date",
+    "submitted_at": "Submitted At",
+    "cohort": "Exam Cohort",
+    "short_pending": "{{count}} awaiting grading"
+  },
+  "notifications": {
+    "title": "Notifications",
+    "mark_all_read": "Mark all read",
+    "empty": "You have no notifications."
+  },
+  "announcements": {
+    "upcoming_title": "Upcoming Exams & Pre-Registration",
+    "pre_register": "Pre-Register",
+    "cancel_registration": "Cancel Registration",
+    "registered": "Pre-Registered",
+    "registered_count": "{{count}} registered",
+    "exam_date": "Exam Date",
+    "select_field_prompt": "Set your academic field and specialty in your profile to unlock field-specific announcements and question banks.",
+    "go_profile": "Complete Profile"
   },
   "support": {
     "title": "Support Desk, Appeals & Session Monitor",
@@ -195,6 +226,10 @@
     "title": "Profile & Security Settings",
     "update_info": "Update Profile Information",
     "change_password": "Change Password",
-    "my_roles": "Assigned Roles & Permissions"
+    "my_roles": "Assigned Roles & Permissions",
+    "field_label": "Academic Field / Code",
+    "specialty_label": "Specialty / Track",
+    "specialty_placeholder": "e.g. Software Engineering, IT Security, Telecom...",
+    "all_fields": "All Fields (Admin only)"
   }
 }

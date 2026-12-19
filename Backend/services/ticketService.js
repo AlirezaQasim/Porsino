@@ -1,6 +1,7 @@
 const { prisma } = require('../config/db');
 const { AppError } = require('../middleware/errorMiddleware');
 const { logAudit } = require('../utils/audit');
+const { createNotification } = require('./notificationService');
 
 async function listTickets(user) {
   const canViewAll = user.isAdmin || user.permissions?.includes('tickets.view_all');
@@ -23,7 +24,21 @@ async function listTickets(user) {
   });
 }
 
-async function createTicket(userId, data, req) {
+async function createTicket(actor, data, req) {
+  const userId = typeof actor === 'object' ? actor.id : actor;
+  const user = typeof actor === 'object' ? actor : null;
+  const isStaff = Boolean(user && (user.isAdmin || user.permissions?.includes('tickets.view_all')));
+
+  if (data.attemptId && !isStaff) {
+    const attempt = await prisma.examAttempt.findUnique({
+      where: { id: data.attemptId },
+      select: { id: true, userId: true },
+    });
+    if (!attempt || attempt.userId !== userId) {
+      throw new AppError(403, 'FORBIDDEN', 'You can only reference your own exam attempts in support tickets.');
+    }
+  }
+
   const ticket = await prisma.supportTicket.create({
     data: {
       userId,
@@ -93,6 +108,18 @@ async function replyTicket(ticketId, user, { body, isInternal }, req) {
     return created;
   });
 
+  if (canReplyAll && !isInternal && ticket.userId !== user.id) {
+    await createNotification({
+      userId: ticket.userId,
+      type: 'SYSTEM',
+      titleFa: 'پاسخ جدید پشتیبانی',
+      titleEn: 'New Support Reply',
+      bodyFa: `پاسخ جدیدی برای تیکت «${ticket.subject}» ثبت شد.`,
+      bodyEn: `A staff member replied to your ticket "${ticket.subject}".`,
+      link: '/support',
+    });
+  }
+
   await logAudit({
     actorId: user.id,
     action: 'TICKET_REPLIED',
@@ -105,6 +132,11 @@ async function replyTicket(ticketId, user, { body, isInternal }, req) {
 }
 
 async function updateTicketStatus(ticketId, user, status, req) {
+  const existing = await prisma.supportTicket.findUnique({ where: { id: ticketId } });
+  if (!existing) {
+    throw new AppError(404, 'TICKET_NOT_FOUND', 'Ticket not found.');
+  }
+
   const ticket = await prisma.supportTicket.update({
     where: { id: ticketId },
     data: {
@@ -112,6 +144,18 @@ async function updateTicketStatus(ticketId, user, status, req) {
       assignedToId: user.id,
     },
   });
+
+  if (existing.userId !== user.id && existing.status !== status) {
+    await createNotification({
+      userId: existing.userId,
+      type: 'SYSTEM',
+      titleFa: 'تغییر وضعیت تیکت پشتیبانی',
+      titleEn: 'Support Ticket Status Updated',
+      bodyFa: `وضعیت تیکت «${existing.subject}» به ${status} تغییر یافت.`,
+      bodyEn: `The status of your ticket "${existing.subject}" changed to ${status}.`,
+      link: '/support',
+    });
+  }
 
   await logAudit({
     actorId: user.id,

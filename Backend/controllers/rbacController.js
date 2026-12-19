@@ -1,5 +1,6 @@
 const asyncHandler = require('express-async-handler');
 const rbacService = require('../services/rbacService');
+const { parsePositiveInt } = require('../utils/params');
 
 const getRoles = asyncHandler(async (_req, res) => {
   const roles = await rbacService.listRoles();
@@ -17,18 +18,18 @@ const createRole = asyncHandler(async (req, res) => {
 });
 
 const updateRole = asyncHandler(async (req, res) => {
-  const role = await rbacService.updateRole(Number(req.params.id), req.body, req.user.id, req);
+  const role = await rbacService.updateRole(parsePositiveInt(req.params.id, 'id'), req.body, req.user.id, req);
   res.json({ success: true, role });
 });
 
 const deleteRole = asyncHandler(async (req, res) => {
-  await rbacService.deleteRole(Number(req.params.id), req.user.id, req);
+  await rbacService.deleteRole(parsePositiveInt(req.params.id, 'id'), req.user.id, req);
   res.json({ success: true });
 });
 
 const updateRolePermissions = asyncHandler(async (req, res) => {
   const result = await rbacService.updateRolePermissions(
-    Number(req.params.id),
+    parsePositiveInt(req.params.id, 'id'),
     req.body.permissionKeys,
     req.user.id,
     req,
@@ -38,7 +39,7 @@ const updateRolePermissions = asyncHandler(async (req, res) => {
 
 const updateRoleMenus = asyncHandler(async (req, res) => {
   const result = await rbacService.updateRoleMenus(
-    Number(req.params.id),
+    parsePositiveInt(req.params.id, 'id'),
     req.body.menuKeys,
     req.user.id,
     req,
@@ -56,7 +57,7 @@ const getUsers = asyncHandler(async (req, res) => {
 
 const assignUserRoles = asyncHandler(async (req, res) => {
   const result = await rbacService.assignUserRoles(
-    Number(req.params.id),
+    parsePositiveInt(req.params.id, 'id'),
     req.body.roleIds,
     req.user.id,
     req,
@@ -66,8 +67,18 @@ const assignUserRoles = asyncHandler(async (req, res) => {
 
 const updateUserStatus = asyncHandler(async (req, res) => {
   const user = await rbacService.updateUserStatus(
-    Number(req.params.id),
+    parsePositiveInt(req.params.id, 'id'),
     req.body.status,
+    req.user.id,
+    req,
+  );
+  res.json({ success: true, user });
+});
+
+const updateUserField = asyncHandler(async (req, res) => {
+  const user = await rbacService.updateUserField(
+    parsePositiveInt(req.params.id, 'id'),
+    req.body,
     req.user.id,
     req,
   );
@@ -90,5 +101,6 @@ module.exports = {
   getUsers,
   assignUserRoles,
   updateUserStatus,
+  updateUserField,
   getAuditLogs,
 };

@@ -20,6 +20,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/themecontext';
 import { Link, useLocation, useNavigate } from '../../lib/router';
 import ThemeLangControls from '../common/ThemeLangControls';
+import NotificationBell from '../common/NotificationBell';
 
 const ICON_MAP = {
   LayoutDashboard,
@@ -81,7 +82,7 @@ export default function AppShell({ title, children }) {
   return (
     <div className="min-h-screen flex flex-col lg:flex-row gap-4 p-3 sm:p-5 max-w-[1480px] mx-auto">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-72 shrink-0 flex-col glass-panel p-4 justify-between sticky top-5 h-[calc(100vh-2.5rem)] no-print">
+      <aside className="hidden lg:flex lg:w-72 shrink-0 flex-col glass-panel p-4 justify-between sticky top-5 z-20 h-[calc(100vh-2.5rem)] no-print">
         <div className="space-y-6 overflow-y-auto pe-1">
           <Link to="/main" className="flex items-center gap-3 px-2 py-1">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-500 to-sky-500 flex items-center justify-center text-white shadow-lg">
@@ -101,6 +102,12 @@ export default function AppShell({ title, children }) {
                 {isRtl ? r.nameFa : r.nameEn}
               </span>
             ))}
+            {user?.field && (
+              <span className="glass-badge text-[10px] !bg-sky-500/15 !text-sky-400">
+                {user.field.code ? `#${user.field.code} ` : ''}
+                {isRtl ? user.field.nameFa : user.field.nameEn}
+              </span>
+            )}
           </div>
 
           {renderNavLinks()}
@@ -119,8 +126,8 @@ export default function AppShell({ title, children }) {
       {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex no-print">
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setMobileOpen(false)} />
-          <div className="relative w-72 max-w-[85vw] glass-panel-elevated p-4 m-3 flex flex-col justify-between z-10 overflow-y-auto">
+          <div className="fixed inset-0 bg-black/55 backdrop-blur-sm animate-fade-in" onClick={() => setMobileOpen(false)} />
+          <div className="relative w-72 max-w-[85vw] glass-popover p-4 m-3 flex flex-col justify-between z-10 overflow-y-auto animate-modal">
             <div className="space-y-5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
@@ -156,7 +163,7 @@ export default function AppShell({ title, children }) {
 
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col gap-4">
-        <header className="glass-panel px-4 py-3 flex items-center justify-between gap-3 flex-wrap no-print">
+        <header className="relative z-40 glass-panel px-4 py-3 flex items-center justify-between gap-3 flex-wrap no-print">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -168,10 +175,13 @@ export default function AppShell({ title, children }) {
             </button>
             <h1 className="text-base sm:text-lg font-bold truncate">{title}</h1>
           </div>
-          <ThemeLangControls compact />
+          <div className="flex items-center gap-2 flex-wrap">
+            <NotificationBell />
+            <ThemeLangControls compact />
+          </div>
         </header>
 
-        <main className="flex-1 min-w-0 space-y-4">{children}</main>
+        <main className="relative z-10 flex-1 min-w-0 space-y-4 animate-fade-up">{children}</main>
       </div>
     </div>
   );

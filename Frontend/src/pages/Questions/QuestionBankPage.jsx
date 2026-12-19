@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Archive, FileSpreadsheet, Plus, Sparkles } from 'lucide-react';
+import { Archive, Calendar, FileSpreadsheet, FolderPlus, Layers, Plus, Sparkles } from 'lucide-react';
 import AppShell from '../../components/layout/AppShell';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/themecontext';
@@ -8,21 +8,37 @@ import { apiRequest } from '../../services/api';
 
 export default function QuestionBankPage() {
   const { t } = useTranslation();
-  const { hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
   const { isRtl } = useTheme();
 
   const [fields, setFields] = useState([]);
+  const [groups, setGroups] = useState([]);
   const [questions, setQuestions] = useState([]);
   const [selectedIds, setSelectedIds] = useState([]);
-  const [filterField, setFilterField] = useState('');
+
+  const [filterField, setFilterField] = useState(user && !user.isAdmin && user.fieldId ? String(user.fieldId) : '');
+  const [filterGroup, setFilterGroup] = useState('');
+  const [filterYear, setFilterYear] = useState('');
   const [search, setSearch] = useState('');
+
   const [showAdd, setShowAdd] = useState(false);
+  const [showGroupForm, setShowGroupForm] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [showExamModal, setShowExamModal] = useState(false);
 
+  const [groupForm, setGroupForm] = useState({
+    fieldId: user?.fieldId ? String(user.fieldId) : '',
+    titleFa: '',
+    titleEn: '',
+    year: 1405,
+    examDateLabelFa: '',
+    examDateLabelEn: '',
+  });
+
   const [form, setForm] = useState({
-    fieldId: '',
+    fieldId: user?.fieldId ? String(user.fieldId) : '',
     subjectId: '',
+    groupId: '',
     type: 'MCQ',
     textFa: '',
     optionA: '',
@@ -32,50 +48,111 @@ export default function QuestionBankPage() {
     correctOption: 'A',
     explanationFa: '',
     difficulty: 'MEDIUM',
-    year: 1403,
+    year: 1405,
     sourceRef: '',
   });
+
   const [importText, setImportText] = useState('');
+  const [importGroupId, setImportGroupId] = useState('');
   const [examForm, setExamForm] = useState({
     titleFa: '',
     titleEn: '',
+    questionGroupId: '',
     durationMinutes: 45,
     negativeRatio: 3,
+    examDateLabelFa: '',
+    examDateLabelEn: '',
+    preRegistrationOpen: true,
   });
 
   const [statusMsg, setStatusMsg] = useState('');
   const [error, setError] = useState('');
 
+  const loadGroups = useCallback(() => {
+    const params = new URLSearchParams();
+    if (filterField) params.set('fieldId', filterField);
+    apiRequest(`/api/questions/groups?${params.toString()}`)
+      .then((res) => setGroups(res.groups || []))
+      .catch(() => setGroups([]));
+  }, [filterField]);
+
   const loadQuestions = useCallback(() => {
     const params = new URLSearchParams();
     if (filterField) params.set('fieldId', filterField);
+    if (filterGroup) params.set('groupId', filterGroup);
+    if (filterYear.trim()) params.set('year', filterYear.trim());
     if (search.trim()) params.set('search', search.trim());
     apiRequest(`/api/questions?${params.toString()}`)
       .then((res) => setQuestions(res.items || []))
       .catch((err) => setError(err.message));
-  }, [filterField, search]);
+  }, [filterField, filterGroup, filterYear, search]);
 
   useEffect(() => {
     apiRequest('/api/exams/taxonomy')
       .then((res) => {
         const list = res.fields || [];
         setFields(list);
-        if (list[0]) {
+        const preferredField =
+          (!user?.isAdmin && user?.fieldId && list.find((f) => f.id === Number(user.fieldId))) || list[0];
+        if (preferredField) {
           setForm((prev) => ({
             ...prev,
-            fieldId: list[0].id,
-            subjectId: list[0].subjects[0]?.id || '',
+            fieldId: prev.fieldId || String(preferredField.id),
+            subjectId: prev.subjectId || String(preferredField.subjects[0]?.id || ''),
+          }));
+          setGroupForm((prev) => ({
+            ...prev,
+            fieldId: prev.fieldId || String(preferredField.id),
           }));
         }
       })
       .catch(() => {});
-  }, []);
+  }, [user]);
+
+  useEffect(() => {
+    if (user && !user.isAdmin && user.fieldId) {
+      const fid = String(user.fieldId);
+      setFilterField(fid);
+      setGroupForm((prev) => ({ ...prev, fieldId: fid }));
+      setForm((prev) => ({ ...prev, fieldId: fid }));
+    }
+  }, [user]);
+
+  useEffect(() => {
+    loadGroups();
+  }, [loadGroups]);
 
   useEffect(() => {
     loadQuestions();
   }, [loadQuestions]);
 
-  const activeFieldObj = fields.find((f) => f.id === Number(form.fieldId)) || fields[0];
+  const isFieldLocked = Boolean(user && !user.isAdmin && user.fieldId);
+  const availableFields = isFieldLocked
+    ? fields.filter((f) => f.id === Number(user.fieldId))
+    : fields;
+  const activeFieldObj = availableFields.find((f) => f.id === Number(form.fieldId)) || availableFields[0];
+
+  const handleCreateGroup = async (e) => {
+    e.preventDefault();
+    setError('');
+    setStatusMsg('');
+    try {
+      const res = await apiRequest('/api/questions/groups', {
+        method: 'POST',
+        body: {
+          ...groupForm,
+          fieldId: Number(groupForm.fieldId || availableFields[0]?.id),
+          year: Number(groupForm.year),
+        },
+      });
+      setShowGroupForm(false);
+      setGroupForm((prev) => ({ ...prev, titleFa: '', titleEn: '', examDateLabelFa: '', examDateLabelEn: '' }));
+      setStatusMsg(`✓ ${isRtl ? res.group.titleFa : res.group.titleEn}`);
+      loadGroups();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
 
   const handleCreateQuestion = async (e) => {
     e.preventDefault();
@@ -88,12 +165,14 @@ export default function QuestionBankPage() {
           ...form,
           fieldId: Number(form.fieldId),
           subjectId: Number(form.subjectId),
+          groupId: form.groupId ? Number(form.groupId) : null,
           year: Number(form.year),
         },
       });
       setShowAdd(false);
       setStatusMsg('✓ ' + t('save'));
       loadQuestions();
+      loadGroups();
     } catch (err) {
       setError(err.message);
     }
@@ -105,18 +184,21 @@ export default function QuestionBankPage() {
     setStatusMsg('');
     try {
       const trimmed = importText.trim();
+      const targetGroupId = importGroupId ? Number(importGroupId) : null;
       const body = trimmed.startsWith('[')
-        ? { questions: JSON.parse(trimmed) }
+        ? { questions: JSON.parse(trimmed), defaultGroupId: targetGroupId }
         : {
             csvText: trimmed,
             defaultFieldId: Number(form.fieldId) || undefined,
             defaultSubjectId: Number(form.subjectId) || undefined,
+            defaultGroupId: targetGroupId,
           };
       const res = await apiRequest('/api/questions/bulk-import', { method: 'POST', body });
       setShowImport(false);
       setImportText('');
       setStatusMsg(`✓ ${res.importedCount}`);
       loadQuestions();
+      loadGroups();
     } catch (err) {
       setError(err.message);
     }
@@ -131,26 +213,47 @@ export default function QuestionBankPage() {
     }
   };
 
+  const openExamFromGroup = (group) => {
+    setExamForm({
+      titleFa: group.titleFa,
+      titleEn: group.titleEn,
+      questionGroupId: String(group.id),
+      durationMinutes: 45,
+      negativeRatio: 3,
+      examDateLabelFa: group.examDateLabelFa || '',
+      examDateLabelEn: group.examDateLabelEn || '',
+      preRegistrationOpen: true,
+    });
+    setShowExamModal(true);
+  };
+
   const handleCreateOfficialExam = async (e) => {
     e.preventDefault();
     setError('');
     setStatusMsg('');
     try {
-      const fieldId = Number(filterField || form.fieldId || fields[0]?.id);
+      const groupObj = groups.find((g) => g.id === Number(examForm.questionGroupId));
+      const fieldId = Number(groupObj?.fieldId || filterField || form.fieldId || availableFields[0]?.id);
       await apiRequest('/api/exams/official', {
         method: 'POST',
         body: {
-          ...examForm,
+          titleFa: examForm.titleFa,
+          titleEn: examForm.titleEn,
           fieldId,
+          questionGroupId: examForm.questionGroupId ? Number(examForm.questionGroupId) : null,
+          questionIds: selectedIds,
           durationMinutes: Number(examForm.durationMinutes),
           negativeRatio: Number(examForm.negativeRatio),
-          questionIds: selectedIds,
+          examDateLabelFa: examForm.examDateLabelFa || null,
+          examDateLabelEn: examForm.examDateLabelEn || null,
+          preRegistrationOpen: Boolean(examForm.preRegistrationOpen),
           isPublished: true,
         },
       });
       setShowExamModal(false);
       setSelectedIds([]);
       setStatusMsg('✓ ' + t('exam.official_tab'));
+      loadGroups();
     } catch (err) {
       setError(err.message);
     }
@@ -158,20 +261,162 @@ export default function QuestionBankPage() {
 
   return (
     <AppShell title={t('questions.title')}>
+      {/* Question Groups / Exam Cohorts Bar */}
+      <div className="glass-panel p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-bold text-sm sm:text-base flex items-center gap-2">
+            <Layers className="w-4 h-4 text-[var(--primary)]" />
+            <span>{t('questions.groups_title')}</span>
+          </h2>
+          {hasPermission('questions.create') && (
+            <button
+              type="button"
+              onClick={() => setShowGroupForm((s) => !s)}
+              className="glass-button !py-1.5 !px-3 text-xs"
+            >
+              <FolderPlus className="w-3.5 h-3.5 text-[var(--primary)]" />
+              <span>{t('questions.create_group')}</span>
+            </button>
+          )}
+        </div>
+
+        <div className="flex gap-2 overflow-x-auto pb-1">
+          <button
+            type="button"
+            onClick={() => setFilterGroup('')}
+            className={`glass-button !py-1.5 !px-3 text-xs shrink-0 ${filterGroup === '' ? 'primary' : ''}`}
+          >
+            {t('questions.all_groups')}
+          </button>
+          {groups.map((g) => {
+            const active = filterGroup === String(g.id);
+            return (
+              <div
+                key={g.id}
+                className={`glass-card-subtle px-3 py-2 flex items-center gap-2.5 shrink-0 cursor-pointer transition-all ${
+                  active ? 'ring-2 ring-[var(--primary)] bg-[var(--primary-soft)]' : ''
+                }`}
+                onClick={() => setFilterGroup(String(g.id))}
+              >
+                <div className="space-y-0.5">
+                  <div className="text-xs font-bold whitespace-nowrap">{isRtl ? g.titleFa : g.titleEn}</div>
+                  <div className="text-[10px] text-[var(--text-muted)] flex items-center gap-2">
+                    <Calendar className="w-3 h-3" />
+                    <span>{isRtl ? g.examDateLabelFa || g.year : g.examDateLabelEn || g.year}</span>
+                    <span>• {g._count?.questions || 0} {t('exam.questions_unit')}</span>
+                    {g.field?.code && <span>• #{g.field.code}</span>}
+                  </div>
+                </div>
+                {hasPermission('exams.create') && (g._count?.questions || 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openExamFromGroup(g);
+                    }}
+                    title={t('questions.create_exam_from_group')}
+                    className="glass-button !p-1.5 text-[var(--primary)]"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {showGroupForm && (
+          <form onSubmit={handleCreateGroup} className="glass-card-subtle p-4 space-y-3 mt-2">
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <select
+                className="glass-input"
+                value={groupForm.fieldId}
+                onChange={(e) => setGroupForm({ ...groupForm, fieldId: e.target.value })}
+                disabled={isFieldLocked}
+              >
+                {availableFields.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {isRtl ? f.nameFa : f.nameEn}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="number"
+                className="glass-input"
+                placeholder={t('questions.year')}
+                value={groupForm.year}
+                onChange={(e) => setGroupForm({ ...groupForm, year: e.target.value })}
+                required
+              />
+              <input
+                className="glass-input"
+                placeholder={t('questions.date_label_fa')}
+                value={groupForm.examDateLabelFa}
+                onChange={(e) => setGroupForm({ ...groupForm, examDateLabelFa: e.target.value })}
+              />
+              <input
+                className="glass-input"
+                placeholder="عنوان فارسی گروه (مثلاً آزمون ارشد ۱۴۰۵ — مهندسی IT)"
+                value={groupForm.titleFa}
+                onChange={(e) => setGroupForm({ ...groupForm, titleFa: e.target.value })}
+                required
+              />
+              <input
+                className="glass-input"
+                dir="ltr"
+                placeholder="English Title (e.g. M.Sc. 1405 IT Exam)"
+                value={groupForm.titleEn}
+                onChange={(e) => setGroupForm({ ...groupForm, titleEn: e.target.value })}
+                required
+              />
+              <input
+                className="glass-input"
+                dir="ltr"
+                placeholder={t('questions.date_label_en')}
+                value={groupForm.examDateLabelEn}
+                onChange={(e) => setGroupForm({ ...groupForm, examDateLabelEn: e.target.value })}
+              />
+            </div>
+            <div className="flex gap-2">
+              <button type="submit" className="glass-button primary !py-2">
+                {t('save')}
+              </button>
+              <button type="button" onClick={() => setShowGroupForm(false)} className="glass-button !py-2">
+                {t('cancel')}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+
+      {/* Filter & Actions Toolbar */}
       <div className="glass-panel p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <select
             className="glass-input !w-auto"
             value={filterField}
-            onChange={(e) => setFilterField(e.target.value)}
+            onChange={(e) => {
+              setFilterField(e.target.value);
+              setFilterGroup('');
+            }}
+            disabled={isFieldLocked}
           >
-            <option value="">{t('exam.select_field')}</option>
-            {fields.map((f) => (
+            {!isFieldLocked && <option value="">{t('exam.select_field')}</option>}
+            {availableFields.map((f) => (
               <option key={f.id} value={f.id}>
                 {isRtl ? f.nameFa : f.nameEn}
               </option>
             ))}
           </select>
+
+          <input
+            type="number"
+            className="glass-input !w-28"
+            placeholder={t('questions.year')}
+            value={filterYear}
+            onChange={(e) => setFilterYear(e.target.value)}
+          />
+
           <input
             type="text"
             className="glass-input !w-48 sm:!w-64"
@@ -195,7 +440,14 @@ export default function QuestionBankPage() {
             </button>
           )}
           {hasPermission('exams.create') && selectedIds.length > 0 && (
-            <button type="button" onClick={() => setShowExamModal((s) => !s)} className="glass-button primary !py-2">
+            <button
+              type="button"
+              onClick={() => {
+                setExamForm((prev) => ({ ...prev, questionGroupId: filterGroup || '' }));
+                setShowExamModal((s) => !s);
+              }}
+              className="glass-button primary !py-2"
+            >
               <Sparkles className="w-4 h-4" />
               <span>
                 {t('questions.create_exam')} ({selectedIds.length})
@@ -217,16 +469,17 @@ export default function QuestionBankPage() {
       {showAdd && (
         <form onSubmit={handleCreateQuestion} className="glass-panel-elevated p-5 space-y-4">
           <h3 className="font-bold">{t('questions.add_question')}</h3>
-          <div className="grid sm:grid-cols-4 gap-3">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <select
               className="glass-input"
               value={form.fieldId}
+              disabled={isFieldLocked}
               onChange={(e) => {
-                const next = fields.find((f) => f.id === Number(e.target.value));
-                setForm({ ...form, fieldId: e.target.value, subjectId: next?.subjects[0]?.id || '' });
+                const next = availableFields.find((f) => f.id === Number(e.target.value));
+                setForm({ ...form, fieldId: e.target.value, subjectId: next?.subjects[0]?.id || '', groupId: '' });
               }}
             >
-              {fields.map((f) => (
+              {availableFields.map((f) => (
                 <option key={f.id} value={f.id}>
                   {isRtl ? f.nameFa : f.nameEn}
                 </option>
@@ -243,6 +496,21 @@ export default function QuestionBankPage() {
                   {isRtl ? s.nameFa : s.nameEn}
                 </option>
               ))}
+            </select>
+
+            <select
+              className="glass-input"
+              value={form.groupId}
+              onChange={(e) => setForm({ ...form, groupId: e.target.value })}
+            >
+              <option value="">{t('questions.ungrouped')}</option>
+              {groups
+                .filter((g) => !form.fieldId || g.fieldId === Number(form.fieldId))
+                .map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {isRtl ? g.titleFa : g.titleEn}
+                  </option>
+                ))}
             </select>
 
             <select
@@ -322,9 +590,23 @@ export default function QuestionBankPage() {
       {showImport && (
         <form onSubmit={handleBulkImport} className="glass-panel-elevated p-5 space-y-3">
           <h3 className="font-bold">{t('questions.bulk_import')}</h3>
-          <p className="text-xs text-[var(--text-muted)]" dir="ltr">
-            JSON array OR CSV header: textFa,optionA,optionB,optionC,optionD,correctOption,explanationFa,year
-          </p>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <select
+              className="glass-input"
+              value={importGroupId}
+              onChange={(e) => setImportGroupId(e.target.value)}
+            >
+              <option value="">{t('questions.ungrouped')}</option>
+              {groups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {isRtl ? g.titleFa : g.titleEn}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-[var(--text-muted)] self-center" dir="ltr">
+              JSON array OR CSV: textFa,optionA..D,correctOption,explanationFa,year
+            </p>
+          </div>
           <textarea
             rows={5}
             dir="ltr"
@@ -346,7 +628,11 @@ export default function QuestionBankPage() {
 
       {showExamModal && (
         <form onSubmit={handleCreateOfficialExam} className="glass-panel-elevated p-5 space-y-3">
-          <h3 className="font-bold">{t('questions.create_exam')}</h3>
+          <h3 className="font-bold">
+            {examForm.questionGroupId && selectedIds.length === 0
+              ? t('questions.create_exam_from_group')
+              : t('questions.create_exam')}
+          </h3>
           <div className="grid sm:grid-cols-2 gap-3">
             <input
               className="glass-input"
@@ -364,8 +650,22 @@ export default function QuestionBankPage() {
               required
             />
             <input
+              className="glass-input"
+              placeholder={t('questions.date_label_fa')}
+              value={examForm.examDateLabelFa}
+              onChange={(e) => setExamForm({ ...examForm, examDateLabelFa: e.target.value })}
+            />
+            <input
+              className="glass-input"
+              dir="ltr"
+              placeholder={t('questions.date_label_en')}
+              value={examForm.examDateLabelEn}
+              onChange={(e) => setExamForm({ ...examForm, examDateLabelEn: e.target.value })}
+            />
+            <input
               type="number"
               className="glass-input"
+              placeholder={t('exam.duration_minutes')}
               value={examForm.durationMinutes}
               onChange={(e) => setExamForm({ ...examForm, durationMinutes: e.target.value })}
             />
@@ -378,6 +678,15 @@ export default function QuestionBankPage() {
               <option value={0}>{t('exam.ratio_0')}</option>
             </select>
           </div>
+          <label className="flex items-center gap-2 text-xs sm:text-sm cursor-pointer">
+            <input
+              type="checkbox"
+              className="accent-[var(--primary)]"
+              checked={examForm.preRegistrationOpen}
+              onChange={(e) => setExamForm({ ...examForm, preRegistrationOpen: e.target.checked })}
+            />
+            <span>{t('questions.enable_prereg')}</span>
+          </label>
           <div className="flex gap-2">
             <button type="submit" className="glass-button primary">
               {t('create')}
@@ -397,7 +706,7 @@ export default function QuestionBankPage() {
             const checked = selectedIds.includes(q.id);
             return (
               <div key={q.id} className="glass-card-subtle p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                <div className="flex items-start gap-3">
+                <div className="flex items-start gap-3 min-w-0">
                   <input
                     type="checkbox"
                     checked={checked}
@@ -406,12 +715,22 @@ export default function QuestionBankPage() {
                         prev.includes(q.id) ? prev.filter((x) => x !== q.id) : [...prev, q.id],
                       )
                     }
-                    className="mt-1 accent-[var(--primary)]"
+                    className="mt-1.5 shrink-0 accent-[var(--primary)]"
                   />
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap gap-2 text-xs">
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
                       <span className="glass-badge">#{q.id}</span>
                       <span className="glass-badge">{isRtl ? q.subject?.nameFa : q.subject?.nameEn}</span>
+                      {q.group && (
+                        <span className="glass-badge !bg-amber-500/15 !text-amber-400">
+                          {isRtl ? q.group.examDateLabelFa || q.group.titleFa : q.group.examDateLabelEn || q.group.titleEn}
+                        </span>
+                      )}
+                      {q.field?.code && (
+                        <span className="text-[11px] px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-400">
+                          #{q.field.code}
+                        </span>
+                      )}
                       <span className="text-[var(--text-muted)]">
                         {t(`exam.${q.difficulty}`)} • {q.year} • {q.type} • {q.status}
                       </span>
@@ -429,7 +748,7 @@ export default function QuestionBankPage() {
                   <button
                     type="button"
                     onClick={() => handleArchive(q.id)}
-                    className="glass-button !py-1.5 !px-2.5 text-xs text-red-500 shrink-0"
+                    className="glass-button !py-1.5 !px-3 text-xs text-red-500 shrink-0 self-end sm:self-start"
                   >
                     <Archive className="w-3.5 h-3.5" />
                     <span>{t('delete')}</span>

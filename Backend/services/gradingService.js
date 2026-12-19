@@ -3,20 +3,33 @@ const { AppError } = require('../middleware/errorMiddleware');
 const { finalizeAttemptEvaluation } = require('./examService');
 const { logAudit } = require('../utils/audit');
 
-async function listGradingQueue(status = 'ALL') {
-  const where =
-    status === 'PENDING'
+async function listGradingQueue(status = 'ALL', viewerUser = null) {
+  const where = {
+    ...(status === 'PENDING'
       ? { status: 'PENDING_GRADING' }
       : status === 'GRADED'
         ? { status: 'GRADED' }
-        : { status: { in: ['PENDING_GRADING', 'GRADED', 'EXPIRED'] } };
+        : { status: { in: ['PENDING_GRADING', 'GRADED', 'EXPIRED'] } }),
+    ...(viewerUser && !viewerUser.isAdmin && viewerUser.fieldId
+      ? { exam: { fieldId: Number(viewerUser.fieldId) } }
+      : {}),
+  };
 
   const attempts = await prisma.examAttempt.findMany({
     where,
     take: 60,
     orderBy: [{ status: 'asc' }, { submittedAt: 'desc' }],
     include: {
-      user: { select: { id: true, username: true, fullName: true, email: true } },
+      user: {
+        select: {
+          id: true,
+          username: true,
+          fullName: true,
+          email: true,
+          specialty: true,
+          field: { select: { id: true, code: true, nameFa: true, nameEn: true } },
+        },
+      },
       gradedBy: { select: { id: true, username: true } },
       exam: {
         select: {
@@ -24,8 +37,14 @@ async function listGradingQueue(status = 'ALL') {
           titleFa: true,
           titleEn: true,
           mode: true,
+          examDate: true,
+          examDateLabelFa: true,
+          examDateLabelEn: true,
           createdById: true,
-          field: { select: { nameFa: true, nameEn: true } },
+          field: { select: { id: true, code: true, nameFa: true, nameEn: true } },
+          questionGroup: {
+            select: { id: true, titleFa: true, titleEn: true, year: true, examDateLabelFa: true, examDateLabelEn: true },
+          },
         },
       },
       answers: {
@@ -39,6 +58,7 @@ async function listGradingQueue(status = 'ALL') {
   return attempts.map((a) => ({
     id: a.id,
     status: a.status,
+    startedAt: a.startedAt,
     submittedAt: a.submittedAt,
     gradedAt: a.gradedAt,
     candidate: a.user,
@@ -60,6 +80,23 @@ async function gradeAnswer({ attemptId, questionId, graderUser, manualScore, gra
 
   if (!attempt) {
     throw new AppError(404, 'ATTEMPT_NOT_FOUND', 'Exam attempt not found.');
+  }
+
+  if (!graderUser.isAdmin && graderUser.fieldId && attempt.exam.fieldId !== Number(graderUser.fieldId)) {
+    throw new AppError(403, 'FIELD_SCOPE_DENIED', 'You can only grade submissions within your assigned field.');
+  }
+
+  const belongs = await prisma.examQuestion.findUnique({
+    where: {
+      examId_questionId: {
+        examId: attempt.examId,
+        questionId,
+      },
+    },
+    select: { questionId: true },
+  });
+  if (!belongs) {
+    throw new AppError(400, 'QUESTION_NOT_IN_EXAM', 'Question does not belong to this exam attempt.');
   }
 
   // NIST Static Separation of Duties (SoD): question/exam creator cannot grade their own official exam unless ADMIN

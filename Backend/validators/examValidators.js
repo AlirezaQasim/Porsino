@@ -4,6 +4,7 @@ const questionBaseSchema = z.object({
   fieldId: z.number().int().positive(),
   subjectId: z.number().int().positive(),
   topicId: z.number().int().positive().nullable().optional(),
+  groupId: z.number().int().positive().nullable().optional(),
   type: z.enum(['MCQ', 'SHORT_ANSWER']).default('MCQ'),
   textFa: z.string().trim().min(5),
   textEn: z.string().trim().nullable().optional(),
@@ -44,9 +45,27 @@ const bulkImportSchema = z.object({
   csvText: z.string().max(500000).optional(),
   defaultFieldId: z.number().int().positive().optional(),
   defaultSubjectId: z.number().int().positive().optional(),
+  defaultGroupId: z.number().int().positive().nullable().optional(),
 }).refine((v) => Boolean((v.questions && v.questions.length > 0) || (v.csvText && v.csvText.trim().length > 0)), {
   message: 'Provide either questions JSON array or csvText.',
 });
+
+const questionGroupBaseSchema = z.object({
+  slug: z.string().trim().min(2).max(100).regex(/^[a-z0-9-]+$/i, 'Slug may contain letters, numbers, and hyphens').optional(),
+  fieldId: z.number().int().positive(),
+  titleFa: z.string().trim().min(3).max(160),
+  titleEn: z.string().trim().min(3).max(160),
+  descriptionFa: z.string().trim().max(1000).nullable().optional(),
+  descriptionEn: z.string().trim().max(1000).nullable().optional(),
+  year: z.number().int().min(1370).max(1420),
+  examDateLabelFa: z.string().trim().max(80).nullable().optional(),
+  examDateLabelEn: z.string().trim().max(80).nullable().optional(),
+  examDate: z.string().datetime().nullable().optional(),
+  isActive: z.boolean().default(true),
+});
+
+const questionGroupSchema = questionGroupBaseSchema;
+const questionGroupUpdateSchema = questionGroupBaseSchema.partial();
 
 const createOfficialExamSchema = z.object({
   titleFa: z.string().trim().min(3).max(160),
@@ -54,10 +73,18 @@ const createOfficialExamSchema = z.object({
   descriptionFa: z.string().trim().max(1000).optional(),
   descriptionEn: z.string().trim().max(1000).optional(),
   fieldId: z.number().int().positive(),
+  questionGroupId: z.number().int().positive().nullable().optional(),
   durationMinutes: z.number().int().min(5).max(300).default(60),
   negativeRatio: z.number().int().min(0).max(5).default(3),
-  questionIds: z.array(z.number().int().positive()).min(1).max(200),
+  questionIds: z.array(z.number().int().positive()).max(200).default([]),
   isPublished: z.boolean().default(true),
+  examDate: z.string().datetime().nullable().optional(),
+  examDateLabelFa: z.string().trim().max(80).nullable().optional(),
+  examDateLabelEn: z.string().trim().max(80).nullable().optional(),
+  preRegistrationOpen: z.boolean().default(false),
+  registrationDeadline: z.string().datetime().nullable().optional(),
+}).refine((v) => Boolean((v.questionIds && v.questionIds.length > 0) || v.questionGroupId), {
+  message: 'Provide either questionIds or a questionGroupId.',
 });
 
 const startCustomExamSchema = z.object({
@@ -135,6 +162,8 @@ module.exports = {
   questionBodySchema,
   questionUpdateSchema,
   bulkImportSchema,
+  questionGroupSchema,
+  questionGroupUpdateSchema,
   createOfficialExamSchema,
   startCustomExamSchema,
   saveAnswerSchema,

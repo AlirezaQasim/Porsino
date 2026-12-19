@@ -184,6 +184,30 @@ async function seedAcademicContent(designerUserId) {
     },
   });
 
+  // 3. Information Technology Engineering (1278)
+  const itField = await prisma.field.upsert({
+    where: { slug: 'information-technology' },
+    update: {},
+    create: {
+      slug: 'information-technology',
+      code: '1278',
+      nameFa: 'مهندسی فناوری اطلاعات — IT (کد ۱۲۷۸)',
+      nameEn: 'Information Technology Engineering — IT (M.Sc. 1278)',
+      descriptionFa: 'مجموعه امتحانی مهندسی فناوری اطلاعات، امنیت و تجارت الکترونیک کارشناسی ارشد',
+      descriptionEn: 'National M.Sc. Entrance Exam curriculum for IT Engineering',
+    },
+  });
+
+  // Scope seeded non-admin operators & student to Computer Engineering (1277)
+  await prisma.user.updateMany({
+    where: { email: { in: ['student@porsino.ir'] } },
+    data: { fieldId: ceField.id, specialty: 'مهندسی نرم‌افزار و هوش مصنوعی' },
+  });
+  await prisma.user.updateMany({
+    where: { email: { in: ['designer@porsino.ir', 'grader@porsino.ir'] } },
+    data: { fieldId: ceField.id, specialty: 'معماری و سیستم‌های کامپیوتری' },
+  });
+
   async function upsertSubject(fieldId, data) {
     return prisma.subject.upsert({
       where: { fieldId_slug: { fieldId, slug: data.slug } },
@@ -617,6 +641,133 @@ async function seedAcademicContent(designerUserId) {
     }
   }
 
+  // Ensure IT Engineering subject exists
+  const itNetSubj = await upsertSubject(itField.id, {
+    slug: 'it-networks-security',
+    nameFa: 'شبکه‌های کامپیوتری و امنیت IT',
+    nameEn: 'Computer Networks & IT Security',
+    coefficient: 2,
+    defaultQuestionCount: 15,
+    sortOrder: 1,
+  });
+
+  // Seed Question Groups / Exam Cohorts (e.g., ۲۰ تیر ۱۴۰۳، ۲۰ تیر ۱۴۰۴، ارشد ۱۴۰۵ IT)
+  const ceGroup1403 = await prisma.questionGroup.upsert({
+    where: { slug: 'ce-1277-tir-1403' },
+    update: {},
+    create: {
+      slug: 'ce-1277-tir-1403',
+      fieldId: ceField.id,
+      createdById: designerUserId,
+      titleFa: 'آزمون ۲۰ تیر ۱۴۰۳ — مهندسی کامپیوتر (کد ۱۲۷۷)',
+      titleEn: 'Exam 10 Jul 2024 (20 Tir 1403) — Computer Eng (1277)',
+      descriptionFa: 'گروه سوالات دوره ۲۰ تیر ۱۴۰۳ برای مجموعه مهندسی کامپیوتر',
+      descriptionEn: 'Question bank cohort for Computer Engineering (1277) — 20 Tir 1403',
+      year: 1403,
+      examDateLabelFa: '۲۰ تیر ۱۴۰۳',
+      examDateLabelEn: '20 Tir 1403 (Jul 10, 2024)',
+      examDate: new Date('2024-07-10T05:00:00.000Z'),
+    },
+  });
+
+  const ceGroup1404 = await prisma.questionGroup.upsert({
+    where: { slug: 'ce-1277-tir-1404' },
+    update: {},
+    create: {
+      slug: 'ce-1277-tir-1404',
+      fieldId: ceField.id,
+      createdById: designerUserId,
+      titleFa: 'آزمون ۲۰ تیر ۱۴۰۴ — مهندسی کامپیوتر (کد ۱۲۷۷)',
+      titleEn: 'Exam 11 Jul 2025 (20 Tir 1404) — Computer Eng (1277)',
+      descriptionFa: 'گروه سوالات دوره ۲۰ تیر ۱۴۰۴ برای مجموعه مهندسی کامپیوتر',
+      descriptionEn: 'Question bank cohort for Computer Engineering (1277) — 20 Tir 1404',
+      year: 1404,
+      examDateLabelFa: '۲۰ تیر ۱۴۰۴',
+      examDateLabelEn: '20 Tir 1404 (Jul 11, 2025)',
+      examDate: new Date('2025-07-11T05:00:00.000Z'),
+    },
+  });
+
+  const itGroup1405 = await prisma.questionGroup.upsert({
+    where: { slug: 'it-1278-arshad-1405' },
+    update: {},
+    create: {
+      slug: 'it-1278-arshad-1405',
+      fieldId: itField.id,
+      createdById: designerUserId,
+      titleFa: 'آزمون ارشد ۱۴۰۵ — مهندسی IT (کد ۱۲۷۸)',
+      titleEn: 'M.Sc. 1405 Exam — IT Engineering (1278)',
+      descriptionFa: 'بانک سوالات اختصاصی کد رشته مهندسی فناوری اطلاعات (IT) سال ۱۴۰۵',
+      descriptionEn: 'Dedicated question bank for IT Engineering (1278) — 1405',
+      year: 1405,
+      examDateLabelFa: '۲۰ تیر ۱۴۰۵',
+      examDateLabelEn: '20 Tir 1405 (Jul 11, 2026)',
+      examDate: new Date('2026-07-11T05:00:00.000Z'),
+    },
+  });
+
+  const eeGroup1403 = await prisma.questionGroup.upsert({
+    where: { slug: 'ee-1252-tir-1403' },
+    update: {},
+    create: {
+      slug: 'ee-1252-tir-1403',
+      fieldId: eeField.id,
+      createdById: designerUserId,
+      titleFa: 'آزمون ۲۰ تیر ۱۴۰۳ — مهندسی برق (کد ۱۲۵۲)',
+      titleEn: 'Exam 10 Jul 2024 (20 Tir 1403) — Electrical Eng (1252)',
+      descriptionFa: 'گروه سوالات دوره ۲۰ تیر ۱۴۰۳ برای مجموعه مهندسی برق',
+      descriptionEn: 'Question bank cohort for Electrical Engineering (1252) — 20 Tir 1403',
+      year: 1403,
+      examDateLabelFa: '۲۰ تیر ۱۴۰۳',
+      examDateLabelEn: '20 Tir 1403 (Jul 10, 2024)',
+      examDate: new Date('2024-07-10T05:00:00.000Z'),
+    },
+  });
+
+  // Assign existing ungrouped questions into their matching cohorts
+  await prisma.question.updateMany({
+    where: { fieldId: ceField.id, groupId: null, year: { lte: 1402 } },
+    data: { groupId: ceGroup1403.id },
+  });
+  await prisma.question.updateMany({
+    where: { fieldId: ceField.id, groupId: null, year: { gte: 1403 } },
+    data: { groupId: ceGroup1404.id },
+  });
+  await prisma.question.updateMany({
+    where: { fieldId: eeField.id, groupId: null },
+    data: { groupId: eeGroup1403.id },
+  });
+
+  // Seed one authentic IT Engineering question for cohort 1405 if none exist
+  const itQCount = await prisma.question.count({ where: { fieldId: itField.id } });
+  if (itQCount === 0) {
+    await prisma.question.create({
+      data: {
+        fieldId: itField.id,
+        subjectId: itNetSubj.id,
+        groupId: itGroup1405.id,
+        createdById: designerUserId,
+        type: 'MCQ',
+        textFa: 'در پروتکل TLS 1.3، کدام ویژگی امنیتی به طور اجباری برقرار شده و پشتیبانی از آن نسبت به TLS 1.2 بازطراحی شده است؟',
+        textEn: 'In TLS 1.3, which security property is mandatory across all key exchange cipher suites?',
+        optionA: 'امکان استفاده از RSA استاتیک برای تبادل کلید',
+        optionB: 'امنیت رو به جلو کامل (Perfect Forward Secrecy)',
+        optionC: 'استفاده اجباری از الگوریتم RC4',
+        optionD: 'ارسال گواهی سرور به صورت رمزنگاری‌نشده بدون احراز هویت',
+        optionAEn: 'Static RSA key exchange',
+        optionBEn: 'Perfect Forward Secrecy (PFS)',
+        optionCEn: 'Mandatory RC4 stream cipher',
+        optionDEn: 'Unauthenticated plaintext certificates',
+        correctOption: 'B',
+        explanationFa: 'در TLS 1.3 تبادل کلید RSA استاتیک حذف شده و تمام سوئیت‌های رمزنگاری از Diffie-Hellman موقت (ECDHE/DHE) استفاده می‌کنند تا Perfect Forward Secrecy به‌طور اجباری تضمین شود.',
+        explanationEn: 'TLS 1.3 removed static RSA key transport and requires ephemeral Diffie-Hellman key exchange, guaranteeing Perfect Forward Secrecy.',
+        difficulty: 'MEDIUM',
+        year: 1405,
+        sourceRef: 'مرجع امنیت شبکه — مجموعه مهندسی فناوری اطلاعات ۱۴۰۵',
+      },
+    });
+  }
+
   const existingOfficial = await prisma.exam.count({ where: { mode: 'OFFICIAL' } });
   if (existingOfficial === 0) {
     const ceMcqs = await prisma.question.findMany({
@@ -632,10 +783,15 @@ async function seedAcademicContent(designerUserId) {
         descriptionEn: 'Official curriculum comprehensive exam with negative marking (3:1 ratio) and per-subject report card analytics.',
         mode: 'OFFICIAL',
         fieldId: ceField.id,
+        questionGroupId: ceGroup1403.id,
         createdById: designerUserId,
         durationMinutes: 30,
         negativeRatio: 3,
         isPublished: true,
+        examDateLabelFa: '۲۰ تیر ۱۴۰۳',
+        examDateLabelEn: '20 Tir 1403',
+        preRegistrationOpen: true,
+        examDate: new Date('2026-07-10T05:00:00.000Z'),
         questions: {
           create: ceMcqs.map((q, idx) => ({
             questionId: q.id,
@@ -659,10 +815,15 @@ async function seedAcademicContent(designerUserId) {
         descriptionEn: 'Standard Circuits & Signals M.Sc. entrance practice exam with Konkoor negative marking.',
         mode: 'OFFICIAL',
         fieldId: eeField.id,
+        questionGroupId: eeGroup1403.id,
         createdById: designerUserId,
         durationMinutes: 15,
         negativeRatio: 3,
         isPublished: true,
+        examDateLabelFa: '۲۰ تیر ۱۴۰۳',
+        examDateLabelEn: '20 Tir 1403',
+        preRegistrationOpen: true,
+        examDate: new Date('2026-07-10T05:00:00.000Z'),
         questions: {
           create: eeMcqs.map((q, idx) => ({
             questionId: q.id,
@@ -672,6 +833,57 @@ async function seedAcademicContent(designerUserId) {
         },
       },
     });
+  } else {
+    // Link existing official exams to cohorts & enable pre-registration announcements idempotently
+    await prisma.exam.updateMany({
+      where: { mode: 'OFFICIAL', fieldId: ceField.id, questionGroupId: null },
+      data: {
+        questionGroupId: ceGroup1404.id,
+        preRegistrationOpen: true,
+        examDateLabelFa: '۲۰ تیر ۱۴۰۴',
+        examDateLabelEn: '20 Tir 1404',
+      },
+    });
+    await prisma.exam.updateMany({
+      where: { mode: 'OFFICIAL', fieldId: eeField.id, questionGroupId: null },
+      data: {
+        questionGroupId: eeGroup1403.id,
+        preRegistrationOpen: true,
+        examDateLabelFa: '۲۰ تیر ۱۴۰۳',
+        examDateLabelEn: '20 Tir 1403',
+      },
+    });
+  }
+
+  // Ensure an upcoming 1405 IT Engineering announcement exam exists
+  const itExamExists = await prisma.exam.count({ where: { fieldId: itField.id, mode: 'OFFICIAL' } });
+  if (itExamExists === 0) {
+    const itQs = await prisma.question.findMany({ where: { groupId: itGroup1405.id, status: 'PUBLISHED' } });
+    if (itQs.length > 0) {
+      await prisma.exam.create({
+        data: {
+          titleFa: 'پیش‌ثبت‌نام آزمون ارشد ۱۴۰۵ — مهندسی IT (کد ۱۲۷۸)',
+          titleEn: 'Pre-Registration: M.Sc. 1405 IT Engineering Exam (1278)',
+          descriptionFa: 'آزمون پیش‌رو ویژه داوطلبان کد رشته مهندسی فناوری اطلاعات (IT) با اطلاع‌رسانی و پیش‌ثبت‌نام فعال.',
+          descriptionEn: 'Upcoming M.Sc. IT Engineering exam open for pre-registration.',
+          mode: 'OFFICIAL',
+          fieldId: itField.id,
+          questionGroupId: itGroup1405.id,
+          createdById: designerUserId,
+          durationMinutes: 20,
+          negativeRatio: 3,
+          isPublished: true,
+          preRegistrationOpen: true,
+          examDateLabelFa: '۲۰ تیر ۱۴۰۵',
+          examDateLabelEn: '20 Tir 1405',
+          examDate: new Date('2026-07-11T05:00:00.000Z'),
+          registrationDeadline: new Date('2026-07-05T20:29:59.000Z'),
+          questions: {
+            create: itQs.map((q, idx) => ({ questionId: q.id, orderIndex: idx + 1, weight: 1 })),
+          },
+        },
+      });
+    }
   }
 }
 

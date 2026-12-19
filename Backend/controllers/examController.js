@@ -1,6 +1,7 @@
 const asyncHandler = require('express-async-handler');
 const taxonomyService = require('../services/taxonomyService');
 const examService = require('../services/examService');
+const { parsePositiveInt } = require('../utils/params');
 
 const getTaxonomy = asyncHandler(async (_req, res) => {
   const fields = await taxonomyService.listTaxonomy();
@@ -12,44 +13,63 @@ const getOfficialExams = asyncHandler(async (req, res) => {
   res.json({ success: true, exams });
 });
 
+const getUpcomingExams = asyncHandler(async (req, res) => {
+  const exams = await examService.getUpcomingAnnouncements(req.user);
+  res.json({ success: true, exams });
+});
+
+const registerForExam = asyncHandler(async (req, res) => {
+  const registration = await examService.preRegisterForExam(parsePositiveInt(req.params.id, 'id'), req.user, req);
+  res.status(201).json({ success: true, registration });
+});
+
+const unregisterFromExam = asyncHandler(async (req, res) => {
+  await examService.cancelExamRegistration(parsePositiveInt(req.params.id, 'id'), req.user, req);
+  res.json({ success: true });
+});
+
 const createOfficialExam = asyncHandler(async (req, res) => {
-  const exam = await examService.createOfficialExam(req.body, req.user.id, req);
+  const exam = await examService.createOfficialExam(req.body, req.user, req);
   res.status(201).json({ success: true, exam });
 });
 
 const togglePublishExam = asyncHandler(async (req, res) => {
   const exam = await examService.togglePublishExam(
-    Number(req.params.id),
+    parsePositiveInt(req.params.id, 'id'),
     Boolean(req.body.isPublished),
-    req.user.id,
+    req.user,
     req,
   );
   res.json({ success: true, exam });
 });
 
 const startOfficialExam = asyncHandler(async (req, res) => {
-  const attempt = await examService.startOfficialExam(Number(req.params.id), req.user.id);
+  const attempt = await examService.startOfficialExam(parsePositiveInt(req.params.id, 'id'), req.user);
   res.status(201).json({ success: true, attemptId: attempt.id });
 });
 
 const startCustomExam = asyncHandler(async (req, res) => {
-  const attempt = await examService.startCustomExam(req.body, req.user.id);
+  const attempt = await examService.startCustomExam(req.body, req.user);
   res.status(201).json({ success: true, attemptId: attempt.id });
 });
 
 const getAttempt = asyncHandler(async (req, res) => {
-  const attempt = await examService.getAttemptState(Number(req.params.attemptId), req.user);
+  const attempt = await examService.getAttemptState(parsePositiveInt(req.params.attemptId, 'attemptId'), req.user);
   res.json({ success: true, attempt });
 });
 
 const saveAnswer = asyncHandler(async (req, res) => {
-  const answer = await examService.saveAttemptAnswer(Number(req.params.attemptId), req.user.id, req.body);
+  const answer = await examService.saveAttemptAnswer(
+    parsePositiveInt(req.params.attemptId, 'attemptId'),
+    req.user.id,
+    req.body,
+  );
   res.json({ success: true, answer });
 });
 
 const recordBlur = asyncHandler(async (req, res) => {
   const result = await examService.recordBlurEvent(
-    Number(req.params.attemptId),
+    parsePositiveInt(req.params.attemptId, 'attemptId'),
     req.user.id,
     req.body.eventType,
   );
@@ -58,7 +78,7 @@ const recordBlur = asyncHandler(async (req, res) => {
 
 const syncAttempt = asyncHandler(async (req, res) => {
   const result = await examService.syncAttemptBatch(
-    Number(req.params.attemptId),
+    parsePositiveInt(req.params.attemptId, 'attemptId'),
     req.user.id,
     req.body,
   );
@@ -67,7 +87,7 @@ const syncAttempt = asyncHandler(async (req, res) => {
 
 const submitAttempt = asyncHandler(async (req, res) => {
   const attempt = await examService.submitAttempt(
-    Number(req.params.attemptId),
+    parsePositiveInt(req.params.attemptId, 'attemptId'),
     req.user.id,
     req.body || null,
   );
@@ -75,7 +95,10 @@ const submitAttempt = asyncHandler(async (req, res) => {
 });
 
 const getReportCard = asyncHandler(async (req, res) => {
-  const reportCard = await examService.getReportCard(Number(req.params.attemptId), req.user);
+  const reportCard = await examService.getReportCard(
+    parsePositiveInt(req.params.attemptId, 'attemptId'),
+    req.user,
+  );
   res.json({ success: true, reportCard });
 });
 
@@ -87,6 +110,9 @@ const getMyReportCards = asyncHandler(async (req, res) => {
 module.exports = {
   getTaxonomy,
   getOfficialExams,
+  getUpcomingExams,
+  registerForExam,
+  unregisterFromExam,
   createOfficialExam,
   togglePublishExam,
   startOfficialExam,
