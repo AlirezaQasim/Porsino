@@ -1,11 +1,30 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, CheckCircle, Clock, Eraser, Flag, ShieldAlert } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle,
+  Clock,
+  CloudCheck,
+  CloudOff,
+  Eraser,
+  Flag,
+  RefreshCw,
+  ShieldAlert,
+} from 'lucide-react';
 import ProtectedRoute from '../../components/common/ProtectedRoute';
 import { useTheme } from '../../context/themecontext';
 import { useNavigate } from '../../lib/router';
 import { apiRequest } from '../../services/api';
-import { clearExamDraftCookie, loadExamDraftCookie, saveExamDraftCookie } from '../../utils/cookies';
+import {
+  clearExamDraft,
+  computeBackoffMs,
+  computeReconnectJitterMs,
+  loadExamDraft,
+  saveExamDraft,
+} from '../../utils/examDraftStore';
+
+const DEBOUNCE_MS = 1500;
+const PERIODIC_FLUSH_MS = 10000;
 
 export default function ExamRunnerPage({ attemptId }) {
   const { t } = useTranslation();
@@ -19,47 +38,210 @@ export default function ExamRunnerPage({ attemptId }) {
   const [tabSwitches, setTabSwitches] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [syncState, setSyncState] = useState('saved'); // 'saved' | 'saving' | 'pending' | 'offline'
+  const [pendingCount, setPendingCount] = useState(0);
 
+  const answersRef = useRef({});
+  const dirtyIdsRef = useRef(new Set());
+  const blurQueueRef = useRef([]);
+  const isFlushingRef = useRef(false);
+  const retryCountRef = useRef(0);
+  const syncTimerRef = useRef(null);
+  const attemptActiveRef = useRef(false);
+
+  const persistLocalDraft = useCallback(async () => {
+    await saveExamDraft(attemptId, {
+      answers: answersRef.current,
+      dirtyQuestionIds: Array.from(dirtyIdsRef.current),
+      pendingBlurEvents: blurQueueRef.current,
+    });
+  }, [attemptId]);
+
+  const updateSyncBadge = useCallback(() => {
+    const count = dirtyIdsRef.current.size + blurQueueRef.current.length;
+    setPendingCount(count);
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setSyncState('offline');
+    } else if (isFlushingRef.current) {
+      setSyncState('saving');
+    } else if (count > 0) {
+      setSyncState('pending');
+    } else {
+      setSyncState('saved');
+    }
+  }, []);
+
+  const buildPendingPayload = useCallback(() => {
+    const dirtyIds = Array.from(dirtyIdsRef.current);
+    const answerItems = dirtyIds
+      .map((id) => {
+        const entry = answersRef.current[id];
+        if (!entry) return null;
+        return {
+          questionId: Number(id),
+          selectedOption: entry.selectedOption ?? null,
+          textAnswer: entry.textAnswer ?? null,
+          isFlagged: Boolean(entry.isFlagged),
+          updatedAt: entry.updatedAt || new Date().toISOString(),
+        };
+      })
+      .filter(Boolean);
+
+    const blurItems = blurQueueRef.current.slice(0, 100);
+    return { dirtyIds, answerItems, blurItems };
+  }, []);
+
+  const flushSync = useCallback(async () => {
+    if (!attemptActiveRef.current || isFlushingRef.current) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      updateSyncBadge();
+      return;
+    }
+
+    const { dirtyIds, answerItems, blurItems } = buildPendingPayload();
+    if (answerItems.length === 0 && blurItems.length === 0) {
+      updateSyncBadge();
+      return;
+    }
+
+    const sentTimestamps = new Map(answerItems.map((item) => [item.questionId, item.updatedAt]));
+    const sentBlurCount = blurItems.length;
+
+    isFlushingRef.current = true;
+    updateSyncBadge();
+
+    try {
+      const res = await apiRequest(`/api/exams/attempts/${attemptId}/sync`, {
+        method: 'POST',
+        body: {
+          answers: answerItems,
+          blurEvents: blurItems,
+        },
+      });
+
+      // Clear only items that were not modified again while the request was in flight
+      for (const qId of dirtyIds) {
+        const current = answersRef.current[qId];
+        if (!current || current.updatedAt === sentTimestamps.get(Number(qId))) {
+          dirtyIdsRef.current.delete(qId);
+        }
+      }
+      if (sentBlurCount > 0) {
+        blurQueueRef.current = blurQueueRef.current.slice(sentBlurCount);
+      }
+
+      if (typeof res.tabSwitchCount === 'number') {
+        setTabSwitches(res.tabSwitchCount);
+      }
+
+      retryCountRef.current = 0;
+      await persistLocalDraft();
+    } catch (err) {
+      if (err?.code === 'ATTEMPT_EXPIRED') {
+        attemptActiveRef.current = false;
+        await clearExamDraft(attemptId);
+        navigate(`/report-cards/${attemptId}`);
+        return;
+      }
+
+      retryCountRef.current += 1;
+      const delay = computeBackoffMs(retryCountRef.current);
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = setTimeout(() => {
+        flushSync();
+      }, delay);
+    } finally {
+      isFlushingRef.current = false;
+      updateSyncBadge();
+    }
+  }, [attemptId, buildPendingPayload, navigate, persistLocalDraft, updateSyncBadge]);
+
+  const scheduleSync = useCallback(
+    (delayMs = DEBOUNCE_MS) => {
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = setTimeout(() => {
+        flushSync();
+      }, delayMs);
+    },
+    [flushSync],
+  );
+
+  // Initial load: fetch server state & merge any unsynced IndexedDB answers (Last-Write-Wins)
   useEffect(() => {
-    apiRequest(`/api/exams/attempts/${attemptId}`)
-      .then((res) => {
+    let cancelled = false;
+
+    Promise.all([apiRequest(`/api/exams/attempts/${attemptId}`), loadExamDraft(attemptId)])
+      .then(async ([res, draft]) => {
+        if (cancelled) return;
         const data = res.attempt;
         if (data.status !== 'IN_PROGRESS') {
-          clearExamDraftCookie(attemptId);
+          attemptActiveRef.current = false;
+          await clearExamDraft(attemptId);
           navigate(`/report-cards/${attemptId}`);
           return;
         }
+
+        const merged = {};
+        const restoredDirty = new Set(draft.dirtyQuestionIds.map(Number));
+
+        for (const q of data.questions) {
+          const cached = draft.answers[q.id];
+          const useCached = Boolean(cached && restoredDirty.has(Number(q.id)));
+          merged[q.id] = {
+            selectedOption: useCached ? cached.selectedOption ?? null : q.selectedOption ?? null,
+            textAnswer: useCached ? cached.textAnswer ?? '' : q.textAnswer ?? '',
+            isFlagged: useCached ? Boolean(cached.isFlagged) : Boolean(q.isFlagged),
+            updatedAt: useCached ? cached.updatedAt || new Date().toISOString() : undefined,
+          };
+        }
+
+        answersRef.current = merged;
+        dirtyIdsRef.current = restoredDirty;
+        blurQueueRef.current = draft.pendingBlurEvents || [];
+        attemptActiveRef.current = true;
+
+        setAnswers(merged);
         setAttempt(data);
         setSecondsLeft(data.remainingSeconds || 0);
         setTabSwitches(data.tabSwitchCount || 0);
+        updateSyncBadge();
 
-        const cookieDrafts = loadExamDraftCookie(attemptId);
-        const initial = {};
-        for (const q of data.questions) {
-          const cached = cookieDrafts[q.id];
-          initial[q.id] = {
-            selectedOption: cached?.selectedOption ?? q.selectedOption ?? null,
-            textAnswer: cached?.textAnswer ?? q.textAnswer ?? '',
-            isFlagged: cached?.isFlagged ?? q.isFlagged ?? false,
-          };
+        // Flush any previously queued offline answers with random jitter to prevent burst spikes
+        if (restoredDirty.size > 0 || blurQueueRef.current.length > 0) {
+          scheduleSync(computeReconnectJitterMs(4000));
         }
-        setAnswers(initial);
       })
-      .catch((err) => setError(err.message));
-  }, [attemptId, navigate]);
+      .catch((err) => {
+        if (!cancelled) setError(err.message);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [attemptId, navigate, scheduleSync, updateSyncBadge]);
 
   const handleSubmitExam = useCallback(async () => {
     if (submitting) return;
     setSubmitting(true);
+    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+
+    const { answerItems, blurItems } = buildPendingPayload();
     try {
-      await apiRequest(`/api/exams/attempts/${attemptId}/submit`, { method: 'POST' });
-      clearExamDraftCookie(attemptId);
+      await apiRequest(`/api/exams/attempts/${attemptId}/submit`, {
+        method: 'POST',
+        body: {
+          answers: answerItems,
+          blurEvents: blurItems,
+        },
+      });
+      attemptActiveRef.current = false;
+      await clearExamDraft(attemptId);
       navigate(`/report-cards/${attemptId}`);
     } catch (err) {
       setError(err.message);
       setSubmitting(false);
     }
-  }, [attemptId, navigate, submitting]);
+  }, [attemptId, buildPendingPayload, navigate, submitting]);
 
   // Countdown timer synced to server remainingSeconds
   useEffect(() => {
@@ -77,26 +259,86 @@ export default function ExamRunnerPage({ attemptId }) {
     return () => clearInterval(timer);
   }, [attempt, handleSubmitExam]);
 
-  // Anti-cheat tab visibility / blur detection
+  // Periodic background flush (every 10s if dirty)
   useEffect(() => {
     if (!attempt) return;
-    const notifyBlur = (eventType) => {
-      apiRequest(`/api/exams/attempts/${attemptId}/blur`, {
-        method: 'POST',
-        body: { eventType },
-      })
-        .then((res) => {
-          if (typeof res.tabSwitchCount === 'number') {
-            setTabSwitches(res.tabSwitchCount);
-          }
-        })
-        .catch(() => {});
+    const interval = setInterval(() => {
+      if (dirtyIdsRef.current.size > 0 || blurQueueRef.current.length > 0) {
+        flushSync();
+      }
+    }, PERIODIC_FLUSH_MS);
+    return () => clearInterval(interval);
+  }, [attempt, flushSync]);
+
+  // Network reconnect with random jitter (0..4s) to eliminate 100-student thundering herd
+  useEffect(() => {
+    if (!attempt) return;
+
+    const onOnline = () => {
+      retryCountRef.current = 0;
+      updateSyncBadge();
+      if (dirtyIdsRef.current.size > 0 || blurQueueRef.current.length > 0) {
+        scheduleSync(computeReconnectJitterMs(4000));
+      }
+    };
+    const onOffline = () => {
+      updateSyncBadge();
+    };
+
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [attempt, scheduleSync, updateSyncBadge]);
+
+  // Flush unsynced batch via navigator.sendBeacon when tab refreshes or closes
+  useEffect(() => {
+    if (!attempt) return;
+
+    const sendFinalBeacon = () => {
+      if (!attemptActiveRef.current) return;
+      const { answerItems, blurItems } = buildPendingPayload();
+      if (answerItems.length === 0 && blurItems.length === 0) return;
+
+      if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+        const blob = new Blob(
+          [JSON.stringify({ answers: answerItems, blurEvents: blurItems })],
+          { type: 'application/json' },
+        );
+        navigator.sendBeacon(`/api/exams/attempts/${attemptId}/sync`, blob);
+      }
+    };
+
+    window.addEventListener('pagehide', sendFinalBeacon);
+    window.addEventListener('beforeunload', sendFinalBeacon);
+    return () => {
+      window.removeEventListener('pagehide', sendFinalBeacon);
+      window.removeEventListener('beforeunload', sendFinalBeacon);
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+      sendFinalBeacon();
+    };
+  }, [attempt, attemptId, buildPendingPayload]);
+
+  // Anti-cheat tab visibility / blur detection (batched into the same /sync queue)
+  useEffect(() => {
+    if (!attempt) return;
+    const queueBlur = (eventType) => {
+      blurQueueRef.current = [
+        ...blurQueueRef.current.slice(-99),
+        { eventType, at: new Date().toISOString() },
+      ];
+      setTabSwitches((prev) => prev + 1);
+      persistLocalDraft();
+      updateSyncBadge();
+      scheduleSync(DEBOUNCE_MS);
     };
 
     const onVisibility = () => {
-      if (document.hidden) notifyBlur('TAB_HIDDEN');
+      if (document.hidden) queueBlur('TAB_HIDDEN');
     };
-    const onBlur = () => notifyBlur('WINDOW_BLUR');
+    const onBlur = () => queueBlur('WINDOW_BLUR');
 
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('blur', onBlur);
@@ -104,36 +346,62 @@ export default function ExamRunnerPage({ attemptId }) {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('blur', onBlur);
     };
-  }, [attempt, attemptId]);
+  }, [attempt, persistLocalDraft, scheduleSync, updateSyncBadge]);
 
-  const updateAnswer = async (questionId, patch) => {
-    const nextMap = {
-      ...answers,
-      [questionId]: {
-        ...(answers[questionId] || { selectedOption: null, textAnswer: '', isFlagged: false }),
-        ...patch,
-      },
+  const updateAnswer = (questionId, patch) => {
+    const qId = Number(questionId);
+    const updatedEntry = {
+      ...(answersRef.current[qId] || { selectedOption: null, textAnswer: '', isFlagged: false }),
+      ...patch,
+      updatedAt: new Date().toISOString(),
     };
-    setAnswers(nextMap);
-    saveExamDraftCookie(attemptId, nextMap);
+    const nextMap = { ...answersRef.current, [qId]: updatedEntry };
+    answersRef.current = nextMap;
+    dirtyIdsRef.current.add(qId);
 
-    try {
-      await apiRequest(`/api/exams/attempts/${attemptId}/answer`, {
-        method: 'PUT',
-        body: {
-          questionId,
-          ...nextMap[questionId],
-        },
-      });
-    } catch {
-      // Cookie still preserves draft safely for retry
-    }
+    setAnswers(nextMap);
+    persistLocalDraft();
+    updateSyncBadge();
+    scheduleSync(DEBOUNCE_MS);
   };
 
   const formatTimer = (sec) => {
     const m = Math.floor(sec / 60);
     const s = sec % 60;
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
+  const renderSyncPill = () => {
+    if (syncState === 'offline') {
+      return (
+        <span className="glass-badge !bg-red-500/15 !text-red-500 text-[11px]">
+          <CloudOff className="w-3.5 h-3.5" />
+          <span>{t('exam.sync_offline')}</span>
+        </span>
+      );
+    }
+    if (syncState === 'saving') {
+      return (
+        <span className="glass-badge !bg-sky-500/15 !text-sky-500 text-[11px]">
+          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+          <span>{t('exam.sync_saving')}</span>
+        </span>
+      );
+    }
+    if (syncState === 'pending') {
+      return (
+        <span className="glass-badge !bg-amber-500/15 !text-amber-500 text-[11px]">
+          <RefreshCw className="w-3.5 h-3.5" />
+          <span>{t('exam.sync_pending', { count: pendingCount })}</span>
+        </span>
+      );
+    }
+    return (
+      <span className="glass-badge !bg-emerald-500/15 !text-emerald-500 text-[11px]">
+        <CloudCheck className="w-3.5 h-3.5" />
+        <span>{t('exam.sync_saved')}</span>
+      </span>
+    );
   };
 
   if (error) {
@@ -174,13 +442,15 @@ export default function ExamRunnerPage({ attemptId }) {
   return (
     <ProtectedRoute requiredPermissions={['exams.take']}>
       <div className="min-h-screen max-w-6xl mx-auto p-3 sm:p-6 space-y-4">
-        {/* Top bar */}
         <header className="glass-panel-elevated px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 sticky top-3 z-20">
-          <div className="min-w-0">
+          <div className="min-w-0 space-y-1">
             <h1 className="font-bold text-sm sm:text-base truncate">
               {isRtl ? attempt.titleFa : attempt.titleEn}
             </h1>
-            <p className="text-[11px] text-[var(--text-muted)]">{t('exam.draft_synced')}</p>
+            <div className="flex items-center gap-2 flex-wrap">
+              <p className="text-[11px] text-[var(--text-muted)]">{t('exam.draft_synced')}</p>
+              {renderSyncPill()}
+            </div>
           </div>
 
           <div className="flex items-center gap-3 flex-wrap">
@@ -223,7 +493,6 @@ export default function ExamRunnerPage({ attemptId }) {
         </div>
 
         <div className="grid lg:grid-cols-4 gap-4">
-          {/* Question Body */}
           <div className="lg:col-span-3 glass-panel-elevated p-5 sm:p-7 space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--glass-border-strong)]">
               <div className="flex items-center gap-2 flex-wrap">
@@ -326,7 +595,6 @@ export default function ExamRunnerPage({ attemptId }) {
             </div>
           </div>
 
-          {/* Question Palette */}
           <aside className="glass-panel p-4 space-y-4 h-fit">
             <div className="font-bold text-sm">{t('exam.questions_unit')}</div>
             <div className="grid grid-cols-5 gap-2">

@@ -21,7 +21,7 @@ if (!jwtSecret) {
 const env = {
   nodeEnv,
   isProduction,
-  port: Number(process.env.PORT || 8080),
+  port: Number(process.env.PORT || 4000),
   frontendUrl: process.env.FRONTEND_URL || 'http://localhost:3000',
   databaseUrl: process.env.DATABASE_URL || '',
   jwtSecret,

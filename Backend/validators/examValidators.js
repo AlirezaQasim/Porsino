@@ -84,6 +84,29 @@ const blurEventSchema = z.object({
   eventType: z.enum(['TAB_HIDDEN', 'WINDOW_BLUR']).default('TAB_HIDDEN'),
 });
 
+const syncAnswerItemSchema = z.object({
+  questionId: z.number().int().positive(),
+  selectedOption: z.enum(['A', 'B', 'C', 'D']).nullable().optional(),
+  textAnswer: z.string().max(4000).nullable().optional(),
+  isFlagged: z.boolean().optional(),
+  updatedAt: z.string().datetime().optional(),
+});
+
+const syncBlurItemSchema = z.object({
+  eventType: z.enum(['TAB_HIDDEN', 'WINDOW_BLUR']).default('TAB_HIDDEN'),
+  at: z.string().datetime().optional(),
+});
+
+const syncAttemptSchema = z.object({
+  answers: z.array(syncAnswerItemSchema).max(200).default([]),
+  blurEvents: z.array(syncBlurItemSchema).max(100).default([]),
+});
+
+const submitAttemptSchema = z.object({
+  answers: z.array(syncAnswerItemSchema).max(200).optional(),
+  blurEvents: z.array(syncBlurItemSchema).max(100).optional(),
+}).optional();
+
 const gradeAnswerSchema = z.object({
   manualScore: z.number().min(0).max(1),
   graderNote: z.string().trim().max(1000).optional(),
@@ -116,6 +139,8 @@ module.exports = {
   startCustomExamSchema,
   saveAnswerSchema,
   blurEventSchema,
+  syncAttemptSchema,
+  submitAttemptSchema,
   gradeAnswerSchema,
   createTicketSchema,
   replyTicketSchema,

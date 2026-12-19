@@ -25,29 +25,3 @@ export function deleteCookie(name) {
   if (typeof document === 'undefined') return;
   document.cookie = `${name}=; path=/; max-age=0; SameSite=Lax`;
 }
-
-export function saveExamDraftCookie(attemptId, draftMap) {
-  try {
-    const serialized = JSON.stringify(draftMap);
-    // Keep safely below 4KB cookie limit
-    if (serialized.length < 3600) {
-      setCookie(`porsino_draft_${attemptId}`, serialized, 60 * 60 * 6);
-    }
-  } catch {
-    // ignore serialization issues
-  }
-}
-
-export function loadExamDraftCookie(attemptId) {
-  const raw = getCookie(`porsino_draft_${attemptId}`);
-  if (!raw) return {};
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return {};
-  }
-}
-
-export function clearExamDraftCookie(attemptId) {
-  deleteCookie(`porsino_draft_${attemptId}`);
-}

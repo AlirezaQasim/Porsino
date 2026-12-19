@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { calculatePercentage, evaluateAttempt } = require('../utils/scoring');
 const { generateOtpCode, hashOtp, verifyOtpHash } = require('../utils/otp');
 const { BASE_ROLES, ROLE_PERMISSION_PRESETS } = require('../config/rbacCatalog');
+const { dedupeLatestAnswers } = require('../services/examService');
 
 test('Konkoor negative marking percentage (3 wrong = 1 correct penalty)', () => {
   // 10 questions: 7 correct, 3 wrong => (7*3 - 3) / (10*3) = 18/30 = 60%
@@ -92,4 +93,23 @@ test('RBAC catalog defines exactly the 5 required core roles', () => {
   assert.ok(ROLE_PERMISSION_PRESETS.ADMIN.includes('rbac.update'));
   assert.equal(ROLE_PERMISSION_PRESETS.STUDENT.includes('rbac.update'), false);
   assert.equal(ROLE_PERMISSION_PRESETS.SUPPORT.includes('questions.update'), false);
+});
+
+test('dedupeLatestAnswers keeps latest timestamp per question and clamps future clocks', () => {
+  const future = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const earlier = '2026-01-01T10:00:00.000Z';
+  const later = '2026-01-01T10:01:00.000Z';
+
+  const result = dedupeLatestAnswers([
+    { questionId: 5, selectedOption: 'A', updatedAt: later },
+    { questionId: 5, selectedOption: 'B', updatedAt: earlier },
+    { questionId: 8, selectedOption: 'C', updatedAt: future },
+  ]);
+
+  assert.equal(result.length, 2);
+  const q5 = result.find((x) => x.questionId === 5);
+  const q8 = result.find((x) => x.questionId === 8);
+  assert.equal(q5.selectedOption, 'A');
+  assert.equal(q8.selectedOption, 'C');
+  assert.ok(q8.updatedAtMs <= Date.now());
 });

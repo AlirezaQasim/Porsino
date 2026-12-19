@@ -1,3 +1,4 @@
+const { Prisma } = require('@prisma/client');
 const { prisma } = require('../config/db');
 const { AppError } = require('../middleware/errorMiddleware');
 const { evaluateAttempt } = require('../utils/scoring');
@@ -467,13 +468,130 @@ async function recordBlurEvent(attemptId, userId, eventType) {
   });
 }
 
-async function submitAttempt(attemptId, userId) {
+function dedupeLatestAnswers(answers = []) {
+  const byQuestion = new Map();
+  const nowMs = Date.now();
+  for (const item of answers) {
+    const qId = Number(item.questionId);
+    if (!Number.isInteger(qId) || qId <= 0) continue;
+    const parsedTs = item.updatedAt ? Date.parse(item.updatedAt) : nowMs;
+    // Clamp future client clocks to server "now" so a tampered clock cannot permanently lock out updates
+    const safeMs = Number.isFinite(parsedTs) ? Math.min(parsedTs, nowMs) : nowMs;
+    const prev = byQuestion.get(qId);
+    if (!prev || safeMs >= prev.updatedAtMs) {
+      byQuestion.set(qId, {
+        questionId: qId,
+        selectedOption: item.selectedOption ?? null,
+        textAnswer: item.textAnswer ?? null,
+        isFlagged: Boolean(item.isFlagged),
+        updatedAtMs: safeMs,
+        answeredAt: new Date(safeMs),
+      });
+    }
+  }
+  return Array.from(byQuestion.values());
+}
+
+/**
+ * Batched answer + anti-cheat blur sync using a single PostgreSQL
+ * INSERT ... ON CONFLICT DO UPDATE with Last-Write-Wins on answeredAt.
+ */
+async function syncAttemptBatch(attemptId, userId, payload = {}) {
+  const attempt = await prisma.examAttempt.findUnique({ where: { id: attemptId } });
+  if (!attempt || attempt.userId !== userId) {
+    throw new AppError(404, 'ATTEMPT_NOT_FOUND', 'Exam attempt not found.');
+  }
+  if (attempt.status !== 'IN_PROGRESS') {
+    return {
+      syncedCount: 0,
+      tabSwitchCount: attempt.tabSwitchCount,
+      status: attempt.status,
+      serverTime: new Date().toISOString(),
+    };
+  }
+  if (Date.now() > attempt.deadlineAt.getTime() + 10000) {
+    await finalizeAttemptEvaluation(attemptId, 'EXPIRED');
+    throw new AppError(400, 'ATTEMPT_EXPIRED', 'Exam deadline has elapsed; attempt auto-submitted.');
+  }
+
+  const deduped = dedupeLatestAnswers(payload.answers || []);
+  let syncedCount = 0;
+
+  if (deduped.length > 0) {
+    const validRows = await prisma.examQuestion.findMany({
+      where: {
+        examId: attempt.examId,
+        questionId: { in: deduped.map((d) => d.questionId) },
+      },
+      select: { questionId: true },
+    });
+    const validSet = new Set(validRows.map((r) => r.questionId));
+    const safeAnswers = deduped.filter((d) => validSet.has(d.questionId));
+
+    if (safeAnswers.length > 0) {
+      const valueTuples = safeAnswers.map(
+        (item) =>
+          Prisma.sql`(${attemptId}, ${item.questionId}, ${item.selectedOption}, ${item.textAnswer}, ${item.isFlagged}, ${item.answeredAt})`,
+      );
+
+      await prisma.$executeRaw`
+        INSERT INTO "AttemptAnswer" ("attemptId", "questionId", "selectedOption", "textAnswer", "isFlagged", "answeredAt")
+        VALUES ${Prisma.join(valueTuples)}
+        ON CONFLICT ("attemptId", "questionId") DO UPDATE SET
+          "selectedOption" = EXCLUDED."selectedOption",
+          "textAnswer" = EXCLUDED."textAnswer",
+          "isFlagged" = EXCLUDED."isFlagged",
+          "answeredAt" = EXCLUDED."answeredAt"
+        WHERE "AttemptAnswer"."answeredAt" IS NULL
+           OR EXCLUDED."answeredAt" >= "AttemptAnswer"."answeredAt"
+      `;
+      syncedCount = safeAnswers.length;
+    }
+  }
+
+  const incomingBlurs = Array.isArray(payload.blurEvents) ? payload.blurEvents : [];
+  let nextTabSwitchCount = attempt.tabSwitchCount;
+
+  if (incomingBlurs.length > 0) {
+    const existingEvents = Array.isArray(attempt.blurEvents) ? attempt.blurEvents : [];
+    const normalized = incomingBlurs.map((ev) => ({
+      type: ev.eventType || 'TAB_HIDDEN',
+      at: ev.at || new Date().toISOString(),
+    }));
+    const mergedEvents = [...existingEvents, ...normalized].slice(-100);
+    const updatedAttempt = await prisma.examAttempt.update({
+      where: { id: attemptId },
+      data: {
+        tabSwitchCount: { increment: normalized.length },
+        blurEvents: mergedEvents,
+      },
+      select: { tabSwitchCount: true },
+    });
+    nextTabSwitchCount = updatedAttempt.tabSwitchCount;
+  }
+
+  return {
+    syncedCount,
+    tabSwitchCount: nextTabSwitchCount,
+    status: 'IN_PROGRESS',
+    serverTime: new Date().toISOString(),
+  };
+}
+
+async function submitAttempt(attemptId, userId, finalPayload = null) {
   const attempt = await prisma.examAttempt.findUnique({ where: { id: attemptId } });
   if (!attempt || attempt.userId !== userId) {
     throw new AppError(404, 'ATTEMPT_NOT_FOUND', 'Exam attempt not found.');
   }
   if (attempt.status !== 'IN_PROGRESS') {
     return attempt;
+  }
+  if (finalPayload && ((finalPayload.answers && finalPayload.answers.length > 0) || (finalPayload.blurEvents && finalPayload.blurEvents.length > 0))) {
+    try {
+      await syncAttemptBatch(attemptId, userId, finalPayload);
+    } catch (err) {
+      if (err.code !== 'ATTEMPT_EXPIRED') throw err;
+    }
   }
   return finalizeAttemptEvaluation(attemptId);
 }
@@ -636,6 +754,8 @@ module.exports = {
   getAttemptState,
   saveAttemptAnswer,
   recordBlurEvent,
+  dedupeLatestAnswers,
+  syncAttemptBatch,
   submitAttempt,
   getReportCard,
   listMyReportCards,

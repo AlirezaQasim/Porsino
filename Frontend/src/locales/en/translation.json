@@ -119,7 +119,11 @@
     "next": "Next",
     "submit_exam": "Submit & View Report Card",
     "confirm_submit": "Are you sure you want to submit this exam now?",
-    "draft_synced": "Answers auto-sync cleanly to browser cookies & server.",
+    "draft_synced": "Answers auto-sync in batches via IndexedDB & server.",
+    "sync_saved": "All saved",
+    "sync_saving": "Syncing...",
+    "sync_offline": "Offline — queued locally",
+    "sync_pending": "Pending sync ({{count}})",
     "blur_warning": "Anti-cheat notice: Leaving the exam tab or window is logged.",
     "short_answer_placeholder": "Write your analytical response...",
     "available_questions": "available"

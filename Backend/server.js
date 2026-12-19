@@ -12,8 +12,19 @@ async function bootstrap() {
   }
 
   const app = createApp();
-  const server = app.listen(env.port, () => {
+  const host = process.env.HOST || '127.0.0.1';
+  const server = app.listen(env.port, host, (err) => {
+    if (err) {
+      console.error(`[SERVER_LISTEN_FAILED] Could not bind ${host}:${env.port} (${err.code || err.message})`);
+      disconnectDB().finally(() => process.exit(1));
+      return;
+    }
     console.log(`Porsino server listening on http://localhost:${env.port}`);
+  });
+
+  server.on('error', (err) => {
+    console.error(`[SERVER_ERROR] ${err.code || ''} ${err.message}`);
+    disconnectDB().finally(() => process.exit(1));
   });
 
   const shutdown = async () => {

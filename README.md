@@ -75,7 +75,7 @@ npm run dev
 ```
 
 * Frontend runs on `http://localhost:3000` (with `/api` proxied to Backend)
-* Backend API runs on `http://localhost:8080`
+* Backend API runs on `http://localhost:4000`
 
 ---
 

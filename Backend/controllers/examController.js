@@ -56,8 +56,21 @@ const recordBlur = asyncHandler(async (req, res) => {
   res.json({ success: true, ...(result || { tabSwitchCount: 0 }) });
 });
 
+const syncAttempt = asyncHandler(async (req, res) => {
+  const result = await examService.syncAttemptBatch(
+    Number(req.params.attemptId),
+    req.user.id,
+    req.body,
+  );
+  res.json({ success: true, ...result });
+});
+
 const submitAttempt = asyncHandler(async (req, res) => {
-  const attempt = await examService.submitAttempt(Number(req.params.attemptId), req.user.id);
+  const attempt = await examService.submitAttempt(
+    Number(req.params.attemptId),
+    req.user.id,
+    req.body || null,
+  );
   res.json({ success: true, attempt });
 });
 
@@ -81,6 +94,7 @@ module.exports = {
   getAttempt,
   saveAnswer,
   recordBlur,
+  syncAttempt,
   submitAttempt,
   getReportCard,
   getMyReportCards,

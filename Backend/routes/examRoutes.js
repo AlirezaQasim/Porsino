@@ -8,6 +8,8 @@ const {
   startCustomExamSchema,
   saveAnswerSchema,
   blurEventSchema,
+  syncAttemptSchema,
+  submitAttemptSchema,
 } = require('../validators/examValidators');
 
 const router = express.Router();
@@ -52,7 +54,18 @@ router.post(
   validateBody(blurEventSchema),
   examController.recordBlur,
 );
-router.post('/attempts/:attemptId/submit', requirePermissions('exams.take'), examController.submitAttempt);
+router.post(
+  '/attempts/:attemptId/sync',
+  requirePermissions('exams.take'),
+  validateBody(syncAttemptSchema),
+  examController.syncAttempt,
+);
+router.post(
+  '/attempts/:attemptId/submit',
+  requirePermissions('exams.take'),
+  validateBody(submitAttemptSchema),
+  examController.submitAttempt,
+);
 router.get(
   '/attempts/:attemptId/report-card',
   requireAnyPermission('exams.results_own', 'grading.view_queue', 'exams.manage'),
