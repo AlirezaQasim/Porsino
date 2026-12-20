@@ -7,6 +7,7 @@ import { Link, useNavigate } from '../../lib/router';
 import { apiRequest } from '../../services/api';
 import { translateApiError } from '../../utils/errorMessages';
 import ThemeLangControls from '../../components/common/ThemeLangControls';
+import PrivacyNoticeModal from '../../components/common/PrivacyNoticeModal';
 
 export default function SignupPage() {
   const { t } = useTranslation();
@@ -27,6 +28,7 @@ export default function SignupPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [privacyOpen, setPrivacyOpen] = useState(false);
 
   useEffect(() => {
     if (isLoggedIn) navigate('/dashboard');
@@ -181,13 +183,23 @@ export default function SignupPage() {
           </button>
         </form>
 
-        <div className="text-center text-xs text-[var(--text-muted)]">
-          {t('auth.already_have_account')}{' '}
-          <Link to="/login" className="font-bold text-[var(--primary)] hover:underline">
-            {t('login')}
-          </Link>
+        <div className="text-center text-xs text-[var(--text-muted)] space-y-2">
+          <div>
+            {t('auth.already_have_account')}{' '}
+            <Link to="/login" className="font-bold text-[var(--primary)] hover:underline">
+              {t('login')}
+            </Link>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPrivacyOpen(true)}
+            className="text-[11px] text-sky-400 hover:underline cursor-pointer"
+          >
+            {t('privacy.link_label')}
+          </button>
         </div>
       </div>
+      <PrivacyNoticeModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
     </div>
   );
 }

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { KeyRound, ShieldCheck, UserCog } from 'lucide-react';
 import AppShell from '../../components/layout/AppShell';
+import PrivacyNoticeModal from '../../components/common/PrivacyNoticeModal';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/themecontext';
 import { apiRequest } from '../../services/api';
@@ -25,6 +26,7 @@ export default function UserProfilePage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [privacyOpen, setPrivacyOpen] = useState(false);
 
   useEffect(() => {
     apiRequest('/api/exams/taxonomy')
@@ -243,6 +245,26 @@ export default function UserProfilePage() {
           ))}
         </div>
       </div>
+
+      <div className="glass-panel p-5 sm:p-6 space-y-3 border border-sky-500/25">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-bold text-base flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-sky-400" />
+            <span>{t('privacy.modal_title')}</span>
+          </h2>
+          <button
+            type="button"
+            onClick={() => setPrivacyOpen(true)}
+            className="glass-button !py-1.5 !px-3 text-xs"
+          >
+            {t('privacy.view_details')}
+          </button>
+        </div>
+        <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed">
+          {t('privacy.candidate_short_notice')}
+        </p>
+      </div>
+      <PrivacyNoticeModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
     </AppShell>
   );
 }

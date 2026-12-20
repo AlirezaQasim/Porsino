@@ -1,6 +1,9 @@
+const jwt = require('jsonwebtoken');
 const asyncHandler = require('express-async-handler');
 const authService = require('../services/authService');
-const { setAuthCookie, clearAuthCookie } = require('../utils/cookies');
+const { env } = require('../config/env');
+const { setAuthCookie, clearAuthCookie, extractAuthToken } = require('../utils/cookies');
+const { removePresence } = require('../utils/presenceStore');
 
 const register = asyncHandler(async (req, res) => {
   const { user, token } = await authService.registerUser({ ...req.body, req });
@@ -31,7 +34,16 @@ const resetPassword = asyncHandler(async (req, res) => {
   res.json({ success: true, message: 'Password reset successfully.' });
 });
 
-const logout = asyncHandler(async (_req, res) => {
+const logout = asyncHandler(async (req, res) => {
+  const token = extractAuthToken(req);
+  if (token) {
+    try {
+      const decoded = jwt.verify(token, env.jwtSecret);
+      if (decoded?.id) removePresence(decoded.id);
+    } catch {
+      // Ignore expired/invalid tokens during logout
+    }
+  }
   clearAuthCookie(res);
   res.json({ success: true });
 });

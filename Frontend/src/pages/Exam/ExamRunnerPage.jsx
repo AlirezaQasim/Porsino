@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import ProtectedRoute from '../../components/common/ProtectedRoute';
 import GlassModal from '../../components/common/GlassModal';
+import PrivacyNoticeModal from '../../components/common/PrivacyNoticeModal';
 import { useTheme } from '../../context/themecontext';
 import { useNavigate } from '../../lib/router';
 import { apiRequest } from '../../services/api';
@@ -41,6 +42,7 @@ export default function ExamRunnerPage({ attemptId }) {
   const [tabSwitches, setTabSwitches] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
   const [error, setError] = useState('');
   const [syncState, setSyncState] = useState('saved'); // 'saved' | 'saving' | 'pending' | 'offline'
   const [pendingCount, setPendingCount] = useState(0);
@@ -274,6 +276,21 @@ export default function ExamRunnerPage({ attemptId }) {
     return () => clearInterval(interval);
   }, [attempt, flushSync]);
 
+  // Ephemeral presence heartbeat so Admin live monitor knows candidate is taking an exam
+  useEffect(() => {
+    if (!attempt) return undefined;
+    const sendExamBeat = () => {
+      if (!attemptActiveRef.current) return;
+      apiRequest('/api/monitoring/heartbeat', {
+        method: 'POST',
+        body: { area: 'EXAM_RUNNER', attemptId: Number(attemptId) },
+      }).catch(() => {});
+    };
+    sendExamBeat();
+    const timer = setInterval(sendExamBeat, 45_000);
+    return () => clearInterval(timer);
+  }, [attempt, attemptId]);
+
   // Network reconnect with random jitter (0..4s) to eliminate 100-student thundering herd
   useEffect(() => {
     if (!attempt) return;
@@ -502,9 +519,18 @@ export default function ExamRunnerPage({ attemptId }) {
           </div>
         </header>
 
-        <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-500 flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{t('exam.blur_warning')}</span>
+        <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-500 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{t('exam.blur_warning')} {t('privacy.runner_inline_note')}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPrivacyOpen(true)}
+            className="underline font-semibold cursor-pointer shrink-0"
+          >
+            {t('privacy.view_details')}
+          </button>
         </div>
 
         <div className="grid lg:grid-cols-4 gap-4">
@@ -669,6 +695,7 @@ export default function ExamRunnerPage({ attemptId }) {
             </button>
           </div>
         </GlassModal>
+        <PrivacyNoticeModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
       </div>
     </ProtectedRoute>
   );

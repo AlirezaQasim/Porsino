@@ -6,6 +6,7 @@ import { useTheme } from '../../context/themecontext';
 import { Link, useNavigate } from '../../lib/router';
 import { translateApiError } from '../../utils/errorMessages';
 import ThemeLangControls from '../../components/common/ThemeLangControls';
+import PrivacyNoticeModal from '../../components/common/PrivacyNoticeModal';
 
 export default function LoginPage() {
   const { t } = useTranslation();
@@ -26,6 +27,7 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [privacyOpen, setPrivacyOpen] = useState(false);
 
   useEffect(() => {
     if (isLoggedIn) navigate('/dashboard');
@@ -248,6 +250,13 @@ export default function LoginPage() {
             <ShieldCheck className="w-3.5 h-3.5" />
             <span>{t('auth.security_note')}</span>
           </div>
+          <button
+            type="button"
+            onClick={() => setPrivacyOpen(true)}
+            className="text-[11px] text-sky-400 hover:underline cursor-pointer"
+          >
+            {t('privacy.link_label')}
+          </button>
           <div>
             {t('auth.no_account')}{' '}
             <Link to="/signup" className="font-bold text-[var(--primary)] hover:underline">
@@ -256,6 +265,7 @@ export default function LoginPage() {
           </div>
         </div>
       </div>
+      <PrivacyNoticeModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
     </div>
   );
 }

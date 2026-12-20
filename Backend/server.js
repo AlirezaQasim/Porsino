@@ -2,6 +2,7 @@ const { env } = require('./config/env');
 const { connectDB, disconnectDB } = require('./config/db');
 const { createApp } = require('./app');
 const { purgeExpiredArchived } = require('./services/archiveService');
+const { anonymizeExpiredAuditPii } = require('./services/retentionService');
 
 const PURGE_INTERVAL_MS = 6 * 60 * 60 * 1000; // Every 6 hours
 
@@ -30,7 +31,7 @@ async function bootstrap() {
     disconnectDB().finally(() => process.exit(1));
   });
 
-  // Periodic archive retention auto-purge (7-14 day policy)
+  // Periodic archive retention auto-purge (7-14 day policy) & audit IP/UA anonymization (default 60 days)
   const runPurgeSafely = () => {
     purgeExpiredArchived()
       .then((res) => {
@@ -39,6 +40,14 @@ async function bootstrap() {
         }
       })
       .catch((err) => console.error('[ARCHIVE_AUTO_PURGE_ERROR]', err.message));
+
+    anonymizeExpiredAuditPii()
+      .then((res) => {
+        if (res.anonymizedCount > 0) {
+          console.log(`[AUDIT_PII_RETENTION] Anonymized IP/UA on ${res.anonymizedCount} logs older than ${res.retentionDays}d.`);
+        }
+      })
+      .catch((err) => console.error('[AUDIT_PII_RETENTION_ERROR]', err.message));
   };
   const initialPurgeTimer = setTimeout(runPurgeSafely, 15_000);
   initialPurgeTimer.unref();

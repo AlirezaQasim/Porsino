@@ -20,6 +20,7 @@ const ArchivePage = lazy(() => import('./pages/Questions/ArchivePage'));
 const GradingWorkspacePage = lazy(() => import('./pages/Grading/GradingWorkspacePage'));
 const SupportTicketsPage = lazy(() => import('./pages/Support/SupportTicketsPage'));
 const UsersManagementPage = lazy(() => import('./pages/Admin/UsersManagementPage'));
+const ExamMonitoringPage = lazy(() => import('./pages/Admin/ExamMonitoringPage'));
 const RbacMatrixPage = lazy(() => import('./pages/Admin/RbacMatrixPage'));
 const AuditLogsPage = lazy(() => import('./pages/Admin/AuditLogsPage'));
 
@@ -121,6 +122,12 @@ const AppRoutes = () => {
       return (
         <ProtectedRoute requiredPermissions={['users.view']} requiredMenu="admin_users">
           <UsersManagementPage />
+        </ProtectedRoute>
+      );
+    case '/admin/monitoring':
+      return (
+        <ProtectedRoute requiredPermissions={['exams.manage', 'users.view', 'audit.view']} requiredMenu="admin_monitoring">
+          <ExamMonitoringPage />
         </ProtectedRoute>
       );
     case '/admin/rbac':

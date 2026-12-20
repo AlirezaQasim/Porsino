@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  Activity,
   BarChart3,
   BookOpenCheck,
   ClipboardCheck,
@@ -22,10 +23,13 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/themecontext';
 import { Link, useLocation, useNavigate } from '../../lib/router';
+import { apiRequest } from '../../services/api';
 import ThemeLangControls from '../common/ThemeLangControls';
 import NotificationBell from '../common/NotificationBell';
+import PrivacyNoticeModal from '../common/PrivacyNoticeModal';
 
 const ICON_MAP = {
+  Activity,
   LayoutDashboard,
   FileCheck2,
   BarChart3,
@@ -45,6 +49,39 @@ export default function AppShell({ title, children }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+
+  // Ephemeral presence heartbeat (area only, 2-min sliding TTL on server, never stored permanently)
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    const matchReport = pathname.match(/^\/report-cards\/(\d+)$/);
+    const area = pathname.startsWith('/dashboard')
+      ? 'DASHBOARD'
+      : pathname.startsWith('/report-cards')
+        ? 'REPORT_CARD'
+        : pathname.startsWith('/exams')
+          ? 'EXAMS'
+          : pathname.startsWith('/questions')
+            ? 'QUESTIONS'
+            : pathname.startsWith('/grading')
+              ? 'GRADING'
+              : pathname.startsWith('/support')
+                ? 'SUPPORT'
+                : pathname.startsWith('/admin')
+                  ? 'ADMIN'
+                  : pathname.startsWith('/profile')
+                    ? 'PROFILE'
+                    : 'OTHER';
+    const sendBeat = () => {
+      apiRequest('/api/monitoring/heartbeat', {
+        method: 'POST',
+        body: { area, attemptId: matchReport ? Number(matchReport[1]) : null },
+      }).catch(() => {});
+    };
+    sendBeat();
+    const timer = setInterval(sendBeat, 45_000);
+    return () => clearInterval(timer);
+  }, [user?.id, pathname]);
 
   const menus = user?.menus?.length
     ? user.menus
@@ -192,14 +229,24 @@ export default function AppShell({ title, children }) {
           {renderNavLinks()}
         </div>
 
-        <button
-          type="button"
-          onClick={handleLogout}
-          className="glass-button w-full justify-start text-red-500 hover:bg-red-500/10 mt-4"
-        >
-          <LogOut className="w-4 h-4" />
-          <span>{t('logout')}</span>
-        </button>
+        <div className="space-y-2 mt-4">
+          <button
+            type="button"
+            onClick={() => setPrivacyOpen(true)}
+            className="glass-button w-full justify-start text-xs text-[var(--text-muted)]"
+          >
+            <ShieldCheck className="w-4 h-4 text-sky-400" />
+            <span>{t('privacy.link_label')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="glass-button w-full justify-start text-red-500 hover:bg-red-500/10"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>{t('logout')}</span>
+          </button>
+        </div>
       </aside>
 
       {/* Mobile Drawer */}
@@ -228,14 +275,27 @@ export default function AppShell({ title, children }) {
               </div>
               {renderNavLinks(() => setMobileOpen(false))}
             </div>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="glass-button w-full justify-start text-red-500 mt-4"
-            >
-              <LogOut className="w-4 h-4" />
-              <span>{t('logout')}</span>
-            </button>
+            <div className="space-y-2 mt-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  setPrivacyOpen(true);
+                }}
+                className="glass-button w-full justify-start text-xs text-[var(--text-muted)]"
+              >
+                <ShieldCheck className="w-4 h-4 text-sky-400" />
+                <span>{t('privacy.link_label')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="glass-button w-full justify-start text-red-500"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>{t('logout')}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -262,6 +322,7 @@ export default function AppShell({ title, children }) {
 
         <main className="relative z-10 flex-1 min-w-0 space-y-4 animate-fade-up">{children}</main>
       </div>
+      <PrivacyNoticeModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
     </div>
   );
 }

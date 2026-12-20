@@ -274,6 +274,12 @@ export default function DashboardPage() {
       icon: Users,
       tone: 'text-sky-400',
     },
+    user?.isAdmin && {
+      to: '/admin/monitoring',
+      label: t('monitoring.menu_title'),
+      icon: Activity,
+      tone: 'text-emerald-400',
+    },
     canViewRbac && {
       to: '/admin/rbac',
       label: t('menu.admin_rbac'),

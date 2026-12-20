@@ -107,6 +107,7 @@ const MENU_CATALOG = [
   { key: 'grading', route: '/grading', labelFa: 'میز تصحیح', labelEn: 'Grading Desk', icon: 'ClipboardCheck', section: 'authoring', sortOrder: 50 },
   { key: 'support', route: '/support', labelFa: 'پشتیبانی و تیکت', labelEn: 'Support & Appeals', icon: 'LifeBuoy', section: 'support', sortOrder: 60 },
   { key: 'admin_users', route: '/admin/users', labelFa: 'مدیریت کاربران', labelEn: 'Users Management', icon: 'Users', section: 'admin', sortOrder: 70 },
+  { key: 'admin_monitoring', route: '/admin/monitoring', labelFa: 'پایش آزمون و حضور زنده', labelEn: 'Exam Monitoring & Live', icon: 'Activity', section: 'admin', sortOrder: 75 },
   { key: 'admin_rbac', route: '/admin/rbac', labelFa: 'ماتریس نقش و دسترسی', labelEn: 'RBAC Matrix', icon: 'ShieldCheck', section: 'admin', sortOrder: 80 },
   { key: 'admin_audit', route: '/admin/audit', labelFa: 'لاگ امنیتی', labelEn: 'Security Audit', icon: 'ScrollText', section: 'admin', sortOrder: 90 },
   { key: 'profile', route: '/profile', labelFa: 'پروفایل کاربری', labelEn: 'Profile', icon: 'UserCog', section: 'account', sortOrder: 100 },

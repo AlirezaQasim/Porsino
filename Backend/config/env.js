@@ -34,6 +34,7 @@ const env = {
   smtpPort: Number(process.env.SMTP_PORT || 465),
   smtpSecure: process.env.SMTP_SECURE !== 'false',
   archiveRetentionDays: Math.min(14, Math.max(7, Number(process.env.ARCHIVE_RETENTION_DAYS || 14))),
+  auditIpRetentionDays: Math.min(365, Math.max(7, Number(process.env.AUDIT_IP_RETENTION_DAYS || 60))),
 };
 
 function isMailConfigured() {

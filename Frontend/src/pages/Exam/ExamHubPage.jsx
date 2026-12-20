@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import AppShell from '../../components/layout/AppShell';
 import { emitNotificationsUpdated } from '../../components/common/NotificationBell';
+import PrivacyNoticeModal from '../../components/common/PrivacyNoticeModal';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/themecontext';
 import { useNavigate } from '../../lib/router';
@@ -44,6 +45,7 @@ export default function ExamHubPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [privacyOpen, setPrivacyOpen] = useState(false);
 
   const loadData = useCallback(() => {
     Promise.all([
@@ -176,6 +178,20 @@ export default function ExamHubPage() {
           {notice}
         </div>
       )}
+
+      <div className="glass-panel p-3.5 border border-sky-500/25 bg-sky-500/5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="flex items-center gap-2 text-[var(--text-muted)]">
+          <ShieldCheck className="w-4 h-4 text-sky-400 shrink-0" />
+          <span>{t('privacy.candidate_short_notice')}</span>
+        </span>
+        <button
+          type="button"
+          onClick={() => setPrivacyOpen(true)}
+          className="text-sky-400 font-semibold hover:underline cursor-pointer shrink-0"
+        >
+          {t('privacy.view_details')}
+        </button>
+      </div>
 
       {tab === 'custom' ? (
         <form onSubmit={handleStartCustom} className="glass-panel-elevated p-5 sm:p-7 space-y-6">
@@ -505,6 +521,7 @@ export default function ExamHubPage() {
           </div>
         </div>
       )}
+      <PrivacyNoticeModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
     </AppShell>
   );
 }
