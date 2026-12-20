@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
-export default function GlassModal({ open, title, onClose, children }) {
+export default function GlassModal({ open, title, onClose, children, maxWidthClass = 'max-w-md' }) {
   useEffect(() => {
     if (!open) return;
     const prevOverflow = document.body.style.overflow;
@@ -28,7 +28,7 @@ export default function GlassModal({ open, title, onClose, children }) {
       <div
         role="dialog"
         aria-modal="true"
-        className="relative z-10 w-full max-w-md glass-popover p-5 sm:p-6 space-y-4 animate-modal"
+        className={`relative z-10 w-full ${maxWidthClass} glass-popover p-5 sm:p-6 space-y-4 animate-modal max-h-[90vh] overflow-y-auto`}
       >
         <div className="flex items-center justify-between gap-3">
           <h3 className="font-bold text-base">{title}</h3>

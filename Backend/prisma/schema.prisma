@@ -41,6 +41,18 @@ enum ExamMode {
   CUSTOM
 }
 
+enum ExamAssemblyMode {
+  FIXED
+  DYNAMIC_POOL
+}
+
+enum MakeupStatus {
+  GRANTED
+  USED
+  EXPIRED
+  REVOKED
+}
+
 enum AttemptStatus {
   IN_PROGRESS
   PENDING_GRADING
@@ -71,6 +83,8 @@ enum NotificationType {
   EXAM_PRE_REGISTERED
   EXAM_REGISTRATION_CANCELLED
   EXAM_ANNOUNCEMENT
+  EXAM_MAKEUP_GRANTED
+  EXAM_REQUEST_DECIDED
   SYSTEM
 }
 
@@ -109,9 +123,11 @@ model User {
   archivedSubjects  Subject[]          @relation("SubjectArchiver")
   archivedGroups    QuestionGroup[]    @relation("QuestionGroupArchiver")
   archivedQuestions Question[]         @relation("QuestionArchiver")
-  tickets           SupportTicket[]    @relation("TicketAuthor")
-  assignedTickets   SupportTicket[]    @relation("TicketAssignee")
-  ticketMessages    TicketMessage[]
+  tickets              SupportTicket[]       @relation("TicketAuthor")
+  assignedTickets      SupportTicket[]       @relation("TicketAssignee")
+  ticketMessages       TicketMessage[]
+  makeupAuthorizations MakeupAuthorization[] @relation("MakeupCandidate")
+  grantedMakeups       MakeupAuthorization[] @relation("MakeupGranter")
 }
 
 model EmailOtp {
@@ -282,8 +298,10 @@ model QuestionGroup {
   field      Field      @relation(fields: [fieldId], references: [id], onDelete: Restrict)
   createdBy  User?      @relation("QuestionGroupAuthor", fields: [createdById], references: [id], onDelete: SetNull)
   archivedBy User?      @relation("QuestionGroupArchiver", fields: [archivedById], references: [id], onDelete: SetNull)
-  questions  Question[]
-  exams      Exam[]
+  questions            Question[]
+  exams                Exam[]                @relation("ExamPrimaryGroup")
+  makeupForExams       Exam[]                @relation("ExamMakeupGroup")
+  makeupAuthorizations MakeupAuthorization[] @relation("MakeupAuthGroup")
 
   @@index([fieldId, year])
   @@index([archivedAt, purgeAfter])
@@ -381,28 +399,45 @@ model Exam {
   titleEn              String
   descriptionFa        String?   @db.Text
   descriptionEn        String?   @db.Text
-  mode                 ExamMode  @default(OFFICIAL)
-  fieldId              Int
-  questionGroupId      Int?
-  createdById          Int?
-  durationMinutes      Int       @default(60)
-  negativeRatio        Int       @default(3)
-  isPublished          Boolean   @default(false)
-  examDate             DateTime?
-  examDateLabelFa      String?
-  examDateLabelEn      String?
-  preRegistrationOpen  Boolean   @default(false)
-  registrationDeadline DateTime?
-  config               Json?
-  createdAt            DateTime  @default(now())
-  updatedAt            DateTime  @updatedAt
+  mode                  ExamMode         @default(OFFICIAL)
+  assemblyMode          ExamAssemblyMode @default(FIXED)
+  fieldId               Int
+  questionGroupId       Int?
+  makeupGroupId         Int?
+  createdById           Int?
+  questionsPerCandidate Int              @default(10)
+  expectedCandidates    Int              @default(10)
+  mcqCount              Int?
+  shortAnswerCount      Int?
+  minutesPerMcq         Float            @default(1.5)
+  minutesPerShortAnswer Float            @default(5)
+  durationMinutes       Int              @default(60)
+  negativeRatio         Int              @default(3)
+  shuffleQuestions      Boolean          @default(true)
+  shuffleOptions        Boolean          @default(true)
+  maxAttempts           Int?
+  isPublished           Boolean          @default(false)
+  examDate              DateTime?
+  examDateLabelFa       String?
+  examDateLabelEn       String?
+  opensAt               DateTime?
+  closesAt              DateTime?
+  resultsReleaseAt      DateTime?
+  showAnswersAfterClose Boolean          @default(true)
+  preRegistrationOpen   Boolean          @default(false)
+  registrationDeadline  DateTime?
+  config                Json?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
 
-  field         Field              @relation(fields: [fieldId], references: [id], onDelete: Restrict)
-  questionGroup QuestionGroup?     @relation(fields: [questionGroupId], references: [id], onDelete: SetNull)
-  createdBy     User?              @relation("ExamCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  questions     ExamQuestion[]
-  attempts      ExamAttempt[]
-  registrations ExamRegistration[]
+  field                Field                 @relation(fields: [fieldId], references: [id], onDelete: Restrict)
+  questionGroup        QuestionGroup?        @relation("ExamPrimaryGroup", fields: [questionGroupId], references: [id], onDelete: SetNull)
+  makeupGroup          QuestionGroup?        @relation("ExamMakeupGroup", fields: [makeupGroupId], references: [id], onDelete: SetNull)
+  createdBy            User?                 @relation("ExamCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  questions            ExamQuestion[]
+  attempts             ExamAttempt[]
+  registrations        ExamRegistration[]
+  makeupAuthorizations MakeupAuthorization[]
 
   @@index([mode, isPublished, fieldId])
 }
@@ -473,18 +508,48 @@ model ExamAttempt {
   negativePercentage Float         @default(0)
   tabSwitchCount     Int           @default(0)
   blurEvents         Json?
+  questionOrder      Json?
+  optionOrderMap     Json?
+  isMakeup           Boolean       @default(false)
+  makeupAuthId       Int?          @unique
   reportSummary      Json?
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt
 
-  exam     Exam            @relation(fields: [examId], references: [id], onDelete: Restrict)
-  user     User            @relation("AttemptCandidate", fields: [userId], references: [id], onDelete: Cascade)
-  gradedBy User?           @relation("AttemptGrader", fields: [gradedById], references: [id], onDelete: SetNull)
-  answers  AttemptAnswer[]
-  tickets  SupportTicket[]
+  exam                Exam                 @relation(fields: [examId], references: [id], onDelete: Restrict)
+  user                User                 @relation("AttemptCandidate", fields: [userId], references: [id], onDelete: Cascade)
+  gradedBy            User?                @relation("AttemptGrader", fields: [gradedById], references: [id], onDelete: SetNull)
+  makeupAuthorization MakeupAuthorization? @relation(fields: [makeupAuthId], references: [id], onDelete: SetNull)
+  answers             AttemptAnswer[]
+  tickets             SupportTicket[]
 
   @@index([userId, status, startedAt])
   @@index([examId, status])
+}
+
+model MakeupAuthorization {
+  id            Int          @id @default(autoincrement())
+  examId        Int
+  userId        Int
+  ticketId      Int?
+  grantedById   Int?
+  makeupGroupId Int?
+  reason        String       @db.Text
+  status        MakeupStatus @default(GRANTED)
+  expiresAt     DateTime
+  usedAt        DateTime?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  exam        Exam           @relation(fields: [examId], references: [id], onDelete: Cascade)
+  user        User           @relation("MakeupCandidate", fields: [userId], references: [id], onDelete: Cascade)
+  grantedBy   User?          @relation("MakeupGranter", fields: [grantedById], references: [id], onDelete: SetNull)
+  ticket      SupportTicket? @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  makeupGroup QuestionGroup? @relation("MakeupAuthGroup", fields: [makeupGroupId], references: [id], onDelete: SetNull)
+  attempt     ExamAttempt?
+
+  @@index([userId, examId, status])
+  @@index([ticketId])
 }
 
 model AttemptAnswer {
@@ -521,9 +586,10 @@ model SupportTicket {
 
   user       User            @relation("TicketAuthor", fields: [userId], references: [id], onDelete: Cascade)
   assignedTo User?           @relation("TicketAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
-  attempt    ExamAttempt?    @relation(fields: [attemptId], references: [id], onDelete: SetNull)
-  question   Question?       @relation(fields: [questionId], references: [id], onDelete: SetNull)
-  messages   TicketMessage[]
+  attempt              ExamAttempt?          @relation(fields: [attemptId], references: [id], onDelete: SetNull)
+  question             Question?             @relation(fields: [questionId], references: [id], onDelete: SetNull)
+  messages             TicketMessage[]
+  makeupAuthorizations MakeupAuthorization[]
 
   @@index([userId, status])
   @@index([category, status])

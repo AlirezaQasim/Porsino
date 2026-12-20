@@ -108,6 +108,15 @@ export const AuthProvider = ({ children }) => {
     [user],
   );
 
+  const hasMenu = useCallback(
+    (key) => {
+      if (!user) return false;
+      if (user.isAdmin) return true;
+      return Array.isArray(user.menus) && user.menus.some((m) => m.key === key);
+    },
+    [user],
+  );
+
   return (
     <AuthContext.Provider
       value={{
@@ -126,6 +135,7 @@ export const AuthProvider = ({ children }) => {
         hasPermission,
         hasAnyPermission,
         hasRole,
+        hasMenu,
       }}
     >
       {children}

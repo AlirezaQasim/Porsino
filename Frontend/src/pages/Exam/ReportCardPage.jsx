@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, CheckCircle2, LifeBuoy, Printer, Sparkles, TrendingDown } from 'lucide-react';
+import { AlertCircle, CheckCircle2, EyeOff, LifeBuoy, Printer, Sparkles, TrendingDown } from 'lucide-react';
 import AppShell from '../../components/layout/AppShell';
 import GlassModal from '../../components/common/GlassModal';
 import { AccuracyDonut, SubjectPerformanceChart } from '../../components/common/Charts';
@@ -110,6 +110,20 @@ export default function ReportCardPage({ attemptId = null }) {
                     <Link to={`/exams/attempt/${item.id}`} className="glass-button primary !py-1.5 text-xs">
                       {t('dashboard.resume_attempt')}
                     </Link>
+                  ) : item.resultsLocked ? (
+                    <>
+                      <span className="glass-badge !bg-amber-500/15 !text-amber-400 text-[11px]">
+                        <EyeOff className="w-3.5 h-3.5" />
+                        <span>{t('report.embargo_badge')}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/report-cards/${item.id}`)}
+                        className="glass-button !py-1.5 text-xs"
+                      >
+                        {t('dashboard.view_report')}
+                      </button>
+                    </>
                   ) : (
                     <>
                       <span className="font-extrabold text-base text-[var(--primary)]" dir="ltr">
@@ -135,7 +149,15 @@ export default function ReportCardPage({ attemptId = null }) {
             {/* Header & Print */}
             <div className="glass-panel-elevated p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
               <div className="space-y-1">
-                <span className="glass-badge">{t(`report.${report.status}`, { defaultValue: report.status })}</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="glass-badge">{t(`report.${report.status}`, { defaultValue: report.status })}</span>
+                  {report.isMakeup && (
+                    <span className="glass-badge !bg-emerald-500/15 !text-emerald-400">
+                      <Sparkles className="w-3 h-3" />
+                      <span>{t('exam.makeup_badge')}</span>
+                    </span>
+                  )}
+                </div>
                 <h2 className="text-lg sm:text-xl font-extrabold">
                   {isRtl ? report.exam.titleFa : report.exam.titleEn}
                 </h2>
@@ -144,12 +166,33 @@ export default function ReportCardPage({ attemptId = null }) {
                   {report.candidate?.fullName || report.candidate?.username}
                 </p>
               </div>
-              <button type="button" onClick={() => window.print()} className="glass-button no-print">
-                <Printer className="w-4 h-4" />
-                <span>{t('report.print_report')}</span>
-              </button>
+              {!report.answerKeyLocked && (
+                <button type="button" onClick={() => window.print()} className="glass-button no-print">
+                  <Printer className="w-4 h-4" />
+                  <span>{t('report.print_report')}</span>
+                </button>
+              )}
             </div>
 
+            {report.answerKeyLocked ? (
+              <div className="glass-panel p-6 sm:p-8 border border-amber-500/35 bg-amber-500/10 text-center space-y-3">
+                <EyeOff className="w-10 h-10 text-amber-400 mx-auto" />
+                <h3 className="font-extrabold text-base sm:text-lg text-amber-400">
+                  {t('report.embargo_title')}
+                </h3>
+                <p className="text-xs sm:text-sm text-[var(--text-muted)] max-w-xl mx-auto leading-relaxed">
+                  {t('report.embargo_desc', {
+                    date: report.resultsReleaseAt
+                      ? new Date(report.resultsReleaseAt).toLocaleString(isRtl ? 'fa-IR' : 'en-US')
+                      : '—',
+                  })}
+                </p>
+                <div className="text-xs text-[var(--text-muted)] pt-2">
+                  {t('exam.questions_unit')}: <strong>{report.metrics.totalQuestions}</strong>
+                </div>
+              </div>
+            ) : (
+              <>
             {/* Key KPI cards */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               <div className="glass-panel p-4 sm:p-5 space-y-1">
@@ -309,6 +352,8 @@ export default function ReportCardPage({ attemptId = null }) {
                 })}
               </div>
             </div>
+              </>
+            )}
           </div>
         )
       )}

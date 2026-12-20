@@ -122,7 +122,6 @@ const ROLE_PERMISSION_PRESETS = {
   ],
   GRADER: [
     'dashboard.view',
-    'questions.view',
     'grading.view_queue', 'grading.grade', 'grading.publish',
     'tickets.view_all', 'tickets.reply', 'tickets.resolve',
   ],

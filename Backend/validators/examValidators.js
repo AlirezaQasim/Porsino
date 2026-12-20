@@ -118,24 +118,73 @@ const questionGroupBaseSchema = z.object({
 const questionGroupSchema = questionGroupBaseSchema;
 const questionGroupUpdateSchema = questionGroupBaseSchema.partial();
 
-const createOfficialExamSchema = z.object({
+const officialExamBaseSchema = z.object({
   titleFa: z.string().trim().min(3).max(160),
   titleEn: z.string().trim().min(3).max(160),
-  descriptionFa: z.string().trim().max(1000).optional(),
-  descriptionEn: z.string().trim().max(1000).optional(),
+  descriptionFa: z.string().trim().max(1000).nullable().optional(),
+  descriptionEn: z.string().trim().max(1000).nullable().optional(),
   fieldId: z.number().int().positive(),
   questionGroupId: z.number().int().positive().nullable().optional(),
-  durationMinutes: z.number().int().min(5).max(300).default(60),
+  makeupGroupId: z.number().int().positive().nullable().optional(),
+  assemblyMode: z.enum(['FIXED', 'DYNAMIC_POOL']).default('DYNAMIC_POOL'),
+  questionsPerCandidate: z.number().int().min(1).max(200).optional(),
+  expectedCandidates: z.number().int().min(1).max(500).default(10),
+  mcqCount: z.number().int().min(0).max(200).nullable().optional(),
+  shortAnswerCount: z.number().int().min(0).max(100).nullable().optional(),
+  minutesPerMcq: z.number().min(0.25).max(30).default(1.5),
+  minutesPerShortAnswer: z.number().min(0.5).max(60).default(5),
+  durationMinutes: z.number().int().min(1).max(480).optional(),
   negativeRatio: z.number().int().min(0).max(5).default(3),
-  questionIds: z.array(z.number().int().positive()).max(200).default([]),
-  isPublished: z.boolean().default(true),
+  shuffleQuestions: z.boolean().default(true),
+  shuffleOptions: z.boolean().default(true),
+  maxAttempts: z.number().int().min(1).max(10).nullable().optional(),
+  questionIds: z.array(z.number().int().positive()).max(500).default([]),
+  isPublished: z.boolean().default(false),
   examDate: z.string().datetime().nullable().optional(),
   examDateLabelFa: z.string().trim().max(80).nullable().optional(),
   examDateLabelEn: z.string().trim().max(80).nullable().optional(),
+  opensAt: z.string().datetime().nullable().optional(),
+  closesAt: z.string().datetime().nullable().optional(),
+  resultsReleaseAt: z.string().datetime().nullable().optional(),
+  showAnswersAfterClose: z.boolean().default(true),
   preRegistrationOpen: z.boolean().default(false),
   registrationDeadline: z.string().datetime().nullable().optional(),
-}).refine((v) => Boolean((v.questionIds && v.questionIds.length > 0) || v.questionGroupId), {
-  message: 'Provide either questionIds or a questionGroupId.',
+});
+
+function validateExamDates(val, ctx) {
+  if (val.opensAt && val.closesAt && Date.parse(val.closesAt) <= Date.parse(val.opensAt)) {
+    ctx.addIssue({ code: 'custom', message: 'closesAt must be later than opensAt.' });
+  }
+  if (val.opensAt && val.resultsReleaseAt && Date.parse(val.resultsReleaseAt) < Date.parse(val.opensAt)) {
+    ctx.addIssue({ code: 'custom', message: 'resultsReleaseAt cannot be earlier than opensAt.' });
+  }
+}
+
+const createOfficialExamSchema = officialExamBaseSchema.superRefine((val, ctx) => {
+  validateExamDates(val, ctx);
+  if (
+    val.assemblyMode === 'FIXED' &&
+    (!val.questionIds || val.questionIds.length === 0) &&
+    !val.questionGroupId
+  ) {
+    ctx.addIssue({ code: 'custom', message: 'Provide questionIds or a questionGroupId for a FIXED exam.' });
+  }
+});
+
+const updateOfficialExamSchema = officialExamBaseSchema.partial().superRefine((val, ctx) => {
+  validateExamDates(val, ctx);
+});
+
+const rejectExamRequestSchema = z.object({
+  reason: z.string().trim().min(5).max(1000),
+  closeTicket: z.boolean().default(true),
+});
+
+const grantMakeupSchema = z.object({
+  examId: z.number().int().positive(),
+  reason: z.string().trim().min(5).max(1000),
+  expiresInHours: z.number().int().min(1).max(720).default(72),
+  makeupGroupId: z.number().int().positive().nullable().optional(),
 });
 
 const startCustomExamSchema = z.object({
@@ -221,6 +270,9 @@ module.exports = {
   questionGroupSchema,
   questionGroupUpdateSchema,
   createOfficialExamSchema,
+  updateOfficialExamSchema,
+  rejectExamRequestSchema,
+  grantMakeupSchema,
   startCustomExamSchema,
   saveAnswerSchema,
   blurEventSchema,

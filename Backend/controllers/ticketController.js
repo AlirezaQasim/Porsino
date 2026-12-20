@@ -32,10 +32,41 @@ const getActiveSessions = asyncHandler(async (_req, res) => {
   res.json({ success: true, sessions });
 });
 
+const getCandidateContext = asyncHandler(async (req, res) => {
+  const context = await ticketService.getTicketCandidateContext(
+    parsePositiveInt(req.params.id, 'id'),
+    req.user,
+  );
+  res.json({ success: true, ...context });
+});
+
+const rejectRetake = asyncHandler(async (req, res) => {
+  const ticket = await ticketService.rejectExamRetakeRequest(
+    parsePositiveInt(req.params.id, 'id'),
+    req.user,
+    req.body,
+    req,
+  );
+  res.json({ success: true, ticket });
+});
+
+const grantMakeup = asyncHandler(async (req, res) => {
+  const authorization = await ticketService.grantExamMakeup(
+    parsePositiveInt(req.params.id, 'id'),
+    req.user,
+    req.body,
+    req,
+  );
+  res.status(201).json({ success: true, authorization });
+});
+
 module.exports = {
   getTickets,
   createTicket,
   replyTicket,
   updateStatus,
   getActiveSessions,
+  getCandidateContext,
+  rejectRetake,
+  grantMakeup,
 };

@@ -1,12 +1,28 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BellRing, BookOpen, Calendar, CheckCircle2, Clock, Play, RotateCcw, SlidersHorizontal, Sparkles, Users } from 'lucide-react';
+import {
+  BellRing,
+  BookOpen,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  EyeOff,
+  Lock,
+  Play,
+  RotateCcw,
+  ShieldCheck,
+  Shuffle,
+  SlidersHorizontal,
+  Sparkles,
+  Users,
+} from 'lucide-react';
 import AppShell from '../../components/layout/AppShell';
 import { emitNotificationsUpdated } from '../../components/common/NotificationBell';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/themecontext';
 import { useNavigate } from '../../lib/router';
 import { apiRequest } from '../../services/api';
+import { translateApiError } from '../../utils/errorMessages';
 
 export default function ExamHubPage() {
   const { t } = useTranslation();
@@ -91,7 +107,7 @@ export default function ExamHubPage() {
       });
       navigate(`/exams/attempt/${res.attemptId}`);
     } catch (err) {
-      setError(err.message);
+      setError(translateApiError(err, t));
     } finally {
       setBusy(false);
     }
@@ -104,7 +120,7 @@ export default function ExamHubPage() {
       const res = await apiRequest(`/api/exams/official/${examId}/start`, { method: 'POST' });
       navigate(`/exams/attempt/${res.attemptId}`);
     } catch (err) {
-      setError(err.message);
+      setError(translateApiError(err, t));
     } finally {
       setBusy(false);
     }
@@ -125,7 +141,7 @@ export default function ExamHubPage() {
       emitNotificationsUpdated();
       loadData();
     } catch (err) {
-      setError(err.message);
+      setError(translateApiError(err, t));
     } finally {
       setBusy(false);
     }
@@ -163,6 +179,10 @@ export default function ExamHubPage() {
 
       {tab === 'custom' ? (
         <form onSubmit={handleStartCustom} className="glass-panel-elevated p-5 sm:p-7 space-y-6">
+          <div className="p-3 rounded-xl bg-sky-500/10 border border-sky-500/25 text-xs text-sky-400 flex items-center gap-2">
+            <Shuffle className="w-4 h-4 shrink-0" />
+            <span>{t('exam.practice_mode_notice')}</span>
+          </div>
           <div className="space-y-2">
             <label className="text-sm font-bold block">{t('exam.select_field')}</label>
             <select
@@ -307,94 +327,182 @@ export default function ExamHubPage() {
           </div>
         </form>
       ) : (
-        <div className="grid md:grid-cols-2 gap-4">
-          {officialExams.length === 0 ? (
-            <div className="glass-panel p-6 text-sm text-[var(--text-muted)]">{t('no_data')}</div>
-          ) : (
-            officialExams.map((exam) => (
-              <div key={exam.id} className="glass-panel p-5 sm:p-6 flex flex-col justify-between gap-4">
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <span className="glass-badge">
-                      {isRtl ? exam.field?.nameFa : exam.field?.nameEn}
-                    </span>
-                    <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
-                      {(exam.examDateLabelFa || exam.examDateLabelEn) && (
-                        <span className="glass-badge !bg-amber-500/15 !text-amber-400">
-                          <Calendar className="w-3 h-3" />
-                          {isRtl ? exam.examDateLabelFa : exam.examDateLabelEn}
-                        </span>
-                      )}
-                      <span>
-                        {exam.questionCount} {t('exam.questions_unit')}
-                      </span>
-                    </div>
-                  </div>
-                  <h3 className="font-bold text-base sm:text-lg">{isRtl ? exam.titleFa : exam.titleEn}</h3>
-                  <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed">
-                    {isRtl ? exam.descriptionFa : exam.descriptionEn}
-                  </p>
-                </div>
+        <div className="space-y-4">
+          <div className="p-3.5 rounded-xl bg-[var(--primary-soft)] border border-[var(--primary)]/30 text-xs sm:text-sm flex items-start gap-2.5">
+            <ShieldCheck className="w-4 h-4 text-[var(--primary)] shrink-0 mt-0.5" />
+            <span className="text-[var(--text-muted)] leading-relaxed">{t('exam.official_mode_notice')}</span>
+          </div>
 
-                <div className="space-y-3 pt-3 border-t border-[var(--glass-border-strong)]">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
-                    <div className="flex items-center gap-4">
-                      <span className="flex items-center gap-1">
-                        <Clock className="w-3.5 h-3.5" />
-                        {exam.durationMinutes} {t('exam.minutes')}
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <BookOpen className="w-3.5 h-3.5" />
-                        <span dir="ltr">
-                          {exam.negativeRatio > 0 ? `-1/${exam.negativeRatio}` : '0'}
-                        </span>
-                      </span>
-                    </div>
-                    {exam.preRegistrationOpen && (
-                      <span className="flex items-center gap-1 text-sky-400">
-                        <Users className="w-3.5 h-3.5" />
-                        {t('announcements.registered_count', { count: exam.registrationCount || 0 })}
-                      </span>
-                    )}
-                  </div>
+          <div className="grid md:grid-cols-2 gap-4">
+            {officialExams.length === 0 ? (
+              <div className="glass-panel p-6 text-sm text-[var(--text-muted)]">{t('no_data')}</div>
+            ) : (
+              officialExams.map((exam) => {
+                const summary = exam.myAttemptSummary || {};
+                const completedLocked =
+                  !summary.inProgressAttemptId &&
+                  !summary.canUseMakeup &&
+                  summary.nonMakeupCompletedCount >= (exam.maxAttempts || 1);
 
-                  <div className="flex flex-wrap items-center justify-end gap-2">
-                    {exam.preRegistrationOpen && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => handleTogglePreRegister(exam)}
-                        className={`glass-button !py-2 text-xs ${
-                          exam.isRegistered ? '!bg-emerald-500/15 !text-emerald-400 !border-emerald-500/30' : ''
-                        }`}
-                      >
-                        {exam.isRegistered ? (
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                        ) : (
-                          <BellRing className="w-3.5 h-3.5 text-[var(--primary)]" />
+                return (
+                  <div key={exam.id} className="glass-panel p-5 sm:p-6 flex flex-col justify-between gap-4">
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="glass-badge">
+                          {isRtl ? exam.field?.nameFa : exam.field?.nameEn}
+                        </span>
+                        <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] flex-wrap">
+                          {(exam.examDateLabelFa || exam.examDateLabelEn) && (
+                            <span className="glass-badge !bg-amber-500/15 !text-amber-400">
+                              <Calendar className="w-3 h-3" />
+                              {isRtl ? exam.examDateLabelFa : exam.examDateLabelEn}
+                            </span>
+                          )}
+                          <span>
+                            {exam.questionCount} {t('exam.questions_unit')}
+                          </span>
+                        </div>
+                      </div>
+                      <h3 className="font-bold text-base sm:text-lg">{isRtl ? exam.titleFa : exam.titleEn}</h3>
+                      <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed">
+                        {isRtl ? exam.descriptionFa : exam.descriptionEn}
+                      </p>
+
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {(exam.shuffleQuestions || exam.shuffleOptions) && (
+                          <span className="glass-badge text-[10px]">
+                            <Shuffle className="w-3 h-3" />
+                            <span>{t('exam.anti_cheat_shuffled')}</span>
+                          </span>
                         )}
-                        <span>
-                          {exam.isRegistered
-                            ? t('announcements.registered')
-                            : t('announcements.pre_register')}
+                        <span className="glass-badge text-[10px]">
+                          <Lock className="w-3 h-3" />
+                          <span>{t('exam.single_attempt_badge')}</span>
                         </span>
-                      </button>
-                    )}
+                        {exam.resultsReleaseAt && summary.resultsLocked && (
+                          <span className="glass-badge !bg-amber-500/15 !text-amber-400 text-[10px]">
+                            <EyeOff className="w-3 h-3" />
+                            <span>
+                              {t('exam.key_release_at', {
+                                date: new Date(exam.resultsReleaseAt).toLocaleString(isRtl ? 'fa-IR' : 'en-US'),
+                              })}
+                            </span>
+                          </span>
+                        )}
+                      </div>
 
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => handleStartOfficial(exam.id)}
-                      className="glass-button primary !py-2 text-xs"
-                    >
-                      <Play className="w-3.5 h-3.5" />
-                      <span>{t('exam.start_official')}</span>
-                    </button>
+                      {summary.canUseMakeup && (
+                        <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-xs text-emerald-400">
+                          {t('exam.makeup_authorized_banner', {
+                            date: new Date(summary.activeMakeup.expiresAt).toLocaleString(isRtl ? 'fa-IR' : 'en-US'),
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-3 pt-3 border-t border-[var(--glass-border-strong)]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
+                        <div className="flex items-center gap-4">
+                          <span className="flex items-center gap-1">
+                            <Clock className="w-3.5 h-3.5" />
+                            {exam.durationMinutes} {t('exam.minutes')}
+                          </span>
+                          <span className="flex items-center gap-1">
+                            <BookOpen className="w-3.5 h-3.5" />
+                            <span dir="ltr">
+                              {exam.negativeRatio > 0 ? `-1/${exam.negativeRatio}` : '0'}
+                            </span>
+                          </span>
+                        </div>
+                        {exam.preRegistrationOpen && (
+                          <span className="flex items-center gap-1 text-sky-400">
+                            <Users className="w-3.5 h-3.5" />
+                            {t('announcements.registered_count', { count: exam.registrationCount || 0 })}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        {exam.preRegistrationOpen && !completedLocked && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleTogglePreRegister(exam)}
+                            className={`glass-button !py-2 text-xs ${
+                              exam.isRegistered ? '!bg-emerald-500/15 !text-emerald-400 !border-emerald-500/30' : ''
+                            }`}
+                          >
+                            {exam.isRegistered ? (
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                            ) : (
+                              <BellRing className="w-3.5 h-3.5 text-[var(--primary)]" />
+                            )}
+                            <span>
+                              {exam.isRegistered
+                                ? t('announcements.registered')
+                                : t('announcements.pre_register')}
+                            </span>
+                          </button>
+                        )}
+
+                        {summary.inProgressAttemptId ? (
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/exams/attempt/${summary.inProgressAttemptId}`)}
+                            className="glass-button primary !py-2 text-xs"
+                          >
+                            <Play className="w-3.5 h-3.5" />
+                            <span>{t('dashboard.resume_attempt')}</span>
+                          </button>
+                        ) : summary.canUseMakeup ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleStartOfficial(exam.id)}
+                            className="glass-button !py-2 text-xs !bg-emerald-500/20 !text-emerald-400 !border-emerald-500/40"
+                          >
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>{t('exam.start_makeup')}</span>
+                          </button>
+                        ) : completedLocked ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              summary.latestCompletedAttemptId
+                                ? navigate(`/report-cards/${summary.latestCompletedAttemptId}`)
+                                : null
+                            }
+                            className="glass-button !py-2 text-xs"
+                          >
+                            <Lock className="w-3.5 h-3.5 text-amber-400" />
+                            <span>{t('exam.completed_view_status')}</span>
+                          </button>
+                        ) : summary.windowNotOpen ? (
+                          <button type="button" disabled className="glass-button !py-2 text-xs opacity-60">
+                            <span>{t('exam.window_not_open')}</span>
+                          </button>
+                        ) : summary.windowClosed ? (
+                          <button type="button" disabled className="glass-button !py-2 text-xs opacity-60">
+                            <span>{t('exam.window_closed')}</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleStartOfficial(exam.id)}
+                            className="glass-button primary !py-2 text-xs"
+                          >
+                            <Play className="w-3.5 h-3.5" />
+                            <span>{t('exam.start_official')}</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
-            ))
-          )}
+                );
+              })
+            )}
+          </div>
         </div>
       )}
     </AppShell>

@@ -13,6 +13,11 @@ export function translateApiError(err, t) {
       users: details.users ?? 0,
       activeQuestions: details.activeQuestions ?? 0,
       remainingDays: details.remainingDays ?? 0,
+      available: details.available ?? 0,
+      required: details.required ?? 0,
+      perCandidate: details.perCandidate ?? details.questionsPerCandidate ?? 0,
+      questionsPerCandidate: details.questionsPerCandidate ?? 0,
+      expectedCandidates: details.expectedCandidates ?? 0,
     });
     if (translated && translated !== '__MISSING__') {
       return translated;

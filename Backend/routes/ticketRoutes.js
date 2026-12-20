@@ -3,7 +3,13 @@ const ticketController = require('../controllers/ticketController');
 const { protect } = require('../middleware/authMiddleware');
 const { requirePermissions, requireAnyPermission } = require('../middleware/rbacMiddleware');
 const { validateBody } = require('../middleware/validateMiddleware');
-const { createTicketSchema, replyTicketSchema, ticketStatusSchema } = require('../validators/examValidators');
+const {
+  createTicketSchema,
+  replyTicketSchema,
+  ticketStatusSchema,
+  rejectExamRequestSchema,
+  grantMakeupSchema,
+} = require('../validators/examValidators');
 
 const router = express.Router();
 
@@ -24,5 +30,18 @@ router.patch(
   ticketController.updateStatus,
 );
 router.get('/sessions/active', requirePermissions('sessions.monitor'), ticketController.getActiveSessions);
+router.get('/:id/candidate-attempts', requirePermissions('exams.manage'), ticketController.getCandidateContext);
+router.post(
+  '/:id/reject-retake',
+  requirePermissions('exams.manage'),
+  validateBody(rejectExamRequestSchema),
+  ticketController.rejectRetake,
+);
+router.post(
+  '/:id/grant-makeup',
+  requirePermissions('exams.manage'),
+  validateBody(grantMakeupSchema),
+  ticketController.grantMakeup,
+);
 
 module.exports = router;

@@ -10,6 +10,8 @@ import {
   Flag,
   RefreshCw,
   ShieldAlert,
+  Shuffle,
+  Sparkles,
 } from 'lucide-react';
 import ProtectedRoute from '../../components/common/ProtectedRoute';
 import GlassModal from '../../components/common/GlassModal';
@@ -454,6 +456,18 @@ export default function ExamRunnerPage({ attemptId }) {
             </h1>
             <div className="flex items-center gap-2 flex-wrap">
               <p className="text-[11px] text-[var(--text-muted)]">{t('exam.draft_synced')}</p>
+              {attempt.isMakeup && (
+                <span className="glass-badge !bg-emerald-500/15 !text-emerald-400 text-[10px]">
+                  <Sparkles className="w-3 h-3" />
+                  <span>{t('exam.makeup_badge')}</span>
+                </span>
+              )}
+              {attempt.optionsShuffled && (
+                <span className="glass-badge text-[10px]">
+                  <Shuffle className="w-3 h-3" />
+                  <span>{t('exam.anti_cheat_shuffled')}</span>
+                </span>
+              )}
               {renderSyncPill()}
             </div>
           </div>

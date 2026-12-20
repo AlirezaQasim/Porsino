@@ -4,17 +4,177 @@ const { AppError } = require('../middleware/errorMiddleware');
 const { evaluateAttempt } = require('../utils/scoring');
 const { logAudit } = require('../utils/audit');
 const { createNotification } = require('./notificationService');
+const {
+  computeRequiredPoolSize,
+  computeRecommendedDuration,
+  buildOptionOrderMap,
+  mapDisplayToCanonical,
+  mapCanonicalToDisplay,
+  projectShuffledQuestionOptions,
+  getEffectiveReleaseAt,
+  isAnswerKeyReleased,
+  selectBalancedQuestions,
+  getAttemptQuestionIds,
+} = require('../utils/examIntegrity');
 
-function shuffleArray(list) {
-  const copy = [...list];
-  for (let i = copy.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
+async function expireOverdueAttempts(now = new Date()) {
+  const overdue = await prisma.examAttempt.findMany({
+    where: {
+      status: 'IN_PROGRESS',
+      deadlineAt: { lte: now },
+    },
+    select: { id: true },
+    take: 100,
+  });
+
+  if (overdue.length === 0) return 0;
+
+  let expiredCount = 0;
+  for (const row of overdue) {
+    try {
+      await finalizeAttemptEvaluation(row.id, 'EXPIRED');
+      expiredCount += 1;
+    } catch {
+      // Skip individual failures so monitoring endpoints stay available
+    }
   }
-  return copy;
+  return expiredCount;
+}
+
+async function fetchPoolQuestions({ fieldId, questionGroupId = null, questionIds = null }) {
+  const where = {
+    fieldId: Number(fieldId),
+    status: 'PUBLISHED',
+    archivedAt: null,
+  };
+  if (Array.isArray(questionIds) && questionIds.length > 0) {
+    where.id = { in: questionIds.map(Number) };
+  } else if (questionGroupId) {
+    where.groupId = Number(questionGroupId);
+  }
+
+  return prisma.question.findMany({
+    where,
+    orderBy: { id: 'asc' },
+    select: {
+      id: true,
+      fieldId: true,
+      subjectId: true,
+      topicId: true,
+      groupId: true,
+      type: true,
+      difficulty: true,
+      year: true,
+    },
+  });
+}
+
+async function getOfficialPoolStats({ fieldId, groupId = null, makeupGroupId = null }, user = null) {
+  const effectiveFieldId =
+    user && !user.isAdmin && user.fieldId ? Number(user.fieldId) : Number(fieldId);
+  if (!effectiveFieldId || Number.isNaN(effectiveFieldId)) {
+    throw new AppError(400, 'INVALID_FIELD', 'Valid fieldId is required.');
+  }
+
+  const pool = await fetchPoolQuestions({
+    fieldId: effectiveFieldId,
+    questionGroupId: groupId ? Number(groupId) : null,
+  });
+  const mcqCount = pool.filter((q) => q.type === 'MCQ').length;
+  const shortAnswerCount = pool.filter((q) => q.type === 'SHORT_ANSWER').length;
+
+  let makeupPool = null;
+  if (makeupGroupId) {
+    const mPool = await fetchPoolQuestions({
+      fieldId: effectiveFieldId,
+      questionGroupId: Number(makeupGroupId),
+    });
+    makeupPool = {
+      groupId: Number(makeupGroupId),
+      totalPublished: mPool.length,
+      mcqCount: mPool.filter((q) => q.type === 'MCQ').length,
+      shortAnswerCount: mPool.filter((q) => q.type === 'SHORT_ANSWER').length,
+    };
+  }
+
+  return {
+    fieldId: effectiveFieldId,
+    groupId: groupId ? Number(groupId) : null,
+    totalPublished: pool.length,
+    mcqCount,
+    shortAnswerCount,
+    makeupPool,
+  };
+}
+
+async function assertOfficialPoolCapacity({
+  fieldId,
+  questionGroupId = null,
+  questionIds = null,
+  questionsPerCandidate,
+  expectedCandidates,
+  mcqCount = null,
+  shortAnswerCount = null,
+}) {
+  const pool = await fetchPoolQuestions({ fieldId, questionGroupId, questionIds });
+  const requiredPoolSize = computeRequiredPoolSize(questionsPerCandidate, expectedCandidates);
+
+  if (pool.length < requiredPoolSize) {
+    throw new AppError(
+      400,
+      'INSUFFICIENT_QUESTION_POOL',
+      `Official exam requires at least ${requiredPoolSize} published questions (${questionsPerCandidate} per exam × ${expectedCandidates} candidates), but only ${pool.length} are available.`,
+      {
+        available: pool.length,
+        required: requiredPoolSize,
+        questionsPerCandidate,
+        expectedCandidates,
+      },
+    );
+  }
+
+  const availableMcq = pool.filter((q) => q.type === 'MCQ').length;
+  const availableShort = pool.filter((q) => q.type === 'SHORT_ANSWER').length;
+
+  if (mcqCount !== null && mcqCount !== undefined && Number(mcqCount) > 0) {
+    const requiredMcq = Number(mcqCount) * Number(expectedCandidates);
+    if (availableMcq < requiredMcq) {
+      throw new AppError(
+        400,
+        'INSUFFICIENT_MCQ_POOL',
+        `Official exam requires at least ${requiredMcq} published MCQ questions (${mcqCount} × ${expectedCandidates}), but only ${availableMcq} are available.`,
+        {
+          available: availableMcq,
+          required: requiredMcq,
+          perCandidate: Number(mcqCount),
+          expectedCandidates: Number(expectedCandidates),
+        },
+      );
+    }
+  }
+
+  if (shortAnswerCount !== null && shortAnswerCount !== undefined && Number(shortAnswerCount) > 0) {
+    const requiredShort = Number(shortAnswerCount) * Number(expectedCandidates);
+    if (availableShort < requiredShort) {
+      throw new AppError(
+        400,
+        'INSUFFICIENT_SHORT_POOL',
+        `Official exam requires at least ${requiredShort} published short-answer questions (${shortAnswerCount} × ${expectedCandidates}), but only ${availableShort} are available.`,
+        {
+          available: availableShort,
+          required: requiredShort,
+          perCandidate: Number(shortAnswerCount),
+          expectedCandidates: Number(expectedCandidates),
+        },
+      );
+    }
+  }
+
+  return { pool, requiredPoolSize, availableMcq, availableShort };
 }
 
 async function listOfficialExams(user) {
+  await expireOverdueAttempts();
   const canManage = user.isAdmin || user.permissions?.includes('exams.manage') || user.permissions?.includes('exams.create');
   const where = {
     mode: 'OFFICIAL',
@@ -22,6 +182,7 @@ async function listOfficialExams(user) {
     ...(!user.isAdmin && user.fieldId ? { fieldId: Number(user.fieldId) } : {}),
   };
 
+  const now = new Date();
   const exams = await prisma.exam.findMany({
     where,
     orderBy: [{ examDate: 'asc' }, { createdAt: 'desc' }],
@@ -30,10 +191,28 @@ async function listOfficialExams(user) {
       questionGroup: {
         select: { id: true, titleFa: true, titleEn: true, year: true, examDateLabelFa: true, examDateLabelEn: true },
       },
+      makeupGroup: {
+        select: { id: true, titleFa: true, titleEn: true, year: true },
+      },
       createdBy: { select: { id: true, username: true } },
       registrations: {
         where: { userId: user.id },
         select: { status: true, createdAt: true },
+      },
+      attempts: {
+        where: { userId: user.id },
+        orderBy: { startedAt: 'desc' },
+        select: { id: true, status: true, isMakeup: true, deadlineAt: true },
+      },
+      makeupAuthorizations: {
+        where: {
+          userId: user.id,
+          status: 'GRANTED',
+          expiresAt: { gt: now },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 1,
+        select: { id: true, expiresAt: true, reason: true, makeupGroupId: true },
       },
       _count: {
         select: {
@@ -45,29 +224,104 @@ async function listOfficialExams(user) {
     },
   });
 
-  return exams.map((e) => ({
-    id: e.id,
-    titleFa: e.titleFa,
-    titleEn: e.titleEn,
-    descriptionFa: e.descriptionFa,
-    descriptionEn: e.descriptionEn,
-    field: e.field,
-    questionGroup: e.questionGroup,
-    createdBy: e.createdBy,
-    durationMinutes: e.durationMinutes,
-    negativeRatio: e.negativeRatio,
-    isPublished: e.isPublished,
-    examDate: e.examDate,
-    examDateLabelFa: e.examDateLabelFa || e.questionGroup?.examDateLabelFa || null,
-    examDateLabelEn: e.examDateLabelEn || e.questionGroup?.examDateLabelEn || null,
-    preRegistrationOpen: e.preRegistrationOpen,
-    registrationDeadline: e.registrationDeadline,
-    isRegistered: e.registrations?.[0]?.status === 'REGISTERED',
-    registrationCount: e._count.registrations,
-    questionCount: e._count.questions,
-    attemptCount: e._count.attempts,
-    createdAt: e.createdAt,
-  }));
+  // Precompute published pool count for dynamic pool exams (small count in typical usage)
+  const result = [];
+  for (const e of exams) {
+    const pool = await fetchPoolQuestions({
+      fieldId: e.fieldId,
+      questionGroupId: e.questionGroupId,
+    });
+    const availablePoolCount =
+      e.assemblyMode === 'FIXED' ? e._count.questions : pool.length;
+    const perCandidate = e.questionsPerCandidate || e._count.questions || 1;
+    const expected = e.expectedCandidates || 10;
+    const requiredPoolSize = computeRequiredPoolSize(perCandidate, expected);
+    const poolReady = availablePoolCount >= requiredPoolSize;
+
+    const myInProgress = e.attempts.find(
+      (a) => a.status === 'IN_PROGRESS' && new Date(a.deadlineAt) > now,
+    );
+    const myCompletedNonMakeup = e.attempts.filter(
+      (a) => a.status !== 'IN_PROGRESS' && !a.isMakeup,
+    );
+    const myCompletedAll = e.attempts.filter((a) => a.status !== 'IN_PROGRESS');
+    const activeMakeup = e.makeupAuthorizations?.[0] || null;
+    const maxAttempts = e.maxAttempts || 1;
+    const windowClosed = Boolean(e.closesAt && now > new Date(e.closesAt));
+    const windowNotOpen = Boolean(e.opensAt && now < new Date(e.opensAt));
+    const resultsLocked = !isAnswerKeyReleased(e, user, now.getTime());
+
+    const canUseMakeup = Boolean(activeMakeup && !myInProgress);
+    const canStartRegular =
+      !myInProgress &&
+      myCompletedNonMakeup.length < maxAttempts &&
+      !windowClosed &&
+      !windowNotOpen;
+
+    result.push({
+      id: e.id,
+      titleFa: e.titleFa,
+      titleEn: e.titleEn,
+      descriptionFa: e.descriptionFa,
+      descriptionEn: e.descriptionEn,
+      field: e.field,
+      questionGroup: e.questionGroup,
+      makeupGroup: e.makeupGroup,
+      makeupGroupId: e.makeupGroupId,
+      createdBy: e.createdBy,
+      assemblyMode: e.assemblyMode,
+      questionsPerCandidate: perCandidate,
+      expectedCandidates: expected,
+      requiredPoolSize,
+      availablePoolCount,
+      poolReady,
+      mcqCount: e.mcqCount,
+      shortAnswerCount: e.shortAnswerCount,
+      minutesPerMcq: e.minutesPerMcq,
+      minutesPerShortAnswer: e.minutesPerShortAnswer,
+      durationMinutes: e.durationMinutes,
+      negativeRatio: e.negativeRatio,
+      shuffleQuestions: e.shuffleQuestions,
+      shuffleOptions: e.shuffleOptions,
+      maxAttempts,
+      isPublished: e.isPublished,
+      examDate: e.examDate,
+      examDateLabelFa: e.examDateLabelFa || e.questionGroup?.examDateLabelFa || null,
+      examDateLabelEn: e.examDateLabelEn || e.questionGroup?.examDateLabelEn || null,
+      opensAt: e.opensAt,
+      closesAt: e.closesAt,
+      resultsReleaseAt: getEffectiveReleaseAt(e),
+      showAnswersAfterClose: e.showAnswersAfterClose,
+      preRegistrationOpen: e.preRegistrationOpen,
+      registrationDeadline: e.registrationDeadline,
+      isRegistered: e.registrations?.[0]?.status === 'REGISTERED',
+      registrationCount: e._count.registrations,
+      questionCount: e.assemblyMode === 'DYNAMIC_POOL' ? perCandidate : e._count.questions,
+      linkedQuestionCount: e._count.questions,
+      attemptCount: e._count.attempts,
+      createdAt: e.createdAt,
+      myAttemptSummary: {
+        inProgressAttemptId: myInProgress?.id || null,
+        completedCount: myCompletedAll.length,
+        nonMakeupCompletedCount: myCompletedNonMakeup.length,
+        latestCompletedAttemptId: myCompletedAll[0]?.id || null,
+        resultsLocked,
+        windowNotOpen,
+        windowClosed,
+        canUseMakeup,
+        canStart: Boolean(myInProgress || canUseMakeup || canStartRegular),
+        activeMakeup: activeMakeup
+          ? {
+              id: activeMakeup.id,
+              expiresAt: activeMakeup.expiresAt,
+              makeupGroupId: activeMakeup.makeupGroupId,
+            }
+          : null,
+      },
+    });
+  }
+
+  return result;
 }
 
 async function getUpcomingAnnouncements(user) {
@@ -108,13 +362,17 @@ async function getUpcomingAnnouncements(user) {
     descriptionEn: e.descriptionEn,
     field: e.field,
     questionGroup: e.questionGroup,
+    assemblyMode: e.assemblyMode,
     durationMinutes: e.durationMinutes,
     negativeRatio: e.negativeRatio,
     examDate: e.examDate,
     examDateLabelFa: e.examDateLabelFa || e.questionGroup?.examDateLabelFa || null,
     examDateLabelEn: e.examDateLabelEn || e.questionGroup?.examDateLabelEn || null,
+    opensAt: e.opensAt,
+    closesAt: e.closesAt,
+    resultsReleaseAt: getEffectiveReleaseAt(e),
     registrationDeadline: e.registrationDeadline,
-    questionCount: e._count.questions,
+    questionCount: e.assemblyMode === 'DYNAMIC_POOL' ? e.questionsPerCandidate : e._count.questions,
     registrationCount: e._count.registrations,
     isRegistered: e.registrations?.[0]?.status === 'REGISTERED',
   }));
@@ -161,8 +419,8 @@ async function preRegisterForExam(examId, user, req) {
   await createNotification({
     userId: user.id,
     type: 'EXAM_PRE_REGISTERED',
-    titleFa: `پیش‌ثبت‌نام آزمون تایید شد`,
-    titleEn: `Exam Pre-Registration Confirmed`,
+    titleFa: 'پیش‌ثبت‌نام آزمون تایید شد',
+    titleEn: 'Exam Pre-Registration Confirmed',
     bodyFa: `پیش‌ثبت‌نام شما برای «${exam.titleFa}» (${exam.field?.nameFa || ''}${exam.field?.code ? ` - کد ${exam.field.code}` : ''}) با تاریخ برگزاری ${dateFa} ثبت شد.`,
     bodyEn: `Your pre-registration for "${exam.titleEn}" (${exam.field?.nameEn || ''}) scheduled for ${dateEn} is confirmed.`,
     link: '/exams',
@@ -197,8 +455,8 @@ async function cancelExamRegistration(examId, user, req) {
   await createNotification({
     userId: user.id,
     type: 'EXAM_REGISTRATION_CANCELLED',
-    titleFa: `لغو پیش‌ثبت‌نام آزمون`,
-    titleEn: `Exam Pre-Registration Cancelled`,
+    titleFa: 'لغو پیش‌ثبت‌نام آزمون',
+    titleEn: 'Exam Pre-Registration Cancelled',
     bodyFa: `پیش‌ثبت‌نام شما برای «${existing.exam.titleFa}» لغو شد.`,
     bodyEn: `Your pre-registration for "${existing.exam.titleEn}" has been cancelled.`,
     link: '/exams',
@@ -236,23 +494,68 @@ async function createOfficialExam(data, actor, req) {
     }
   }
 
-  let questions = [];
-  if (data.questionIds && data.questionIds.length > 0) {
-    questions = await prisma.question.findMany({
-      where: { id: { in: data.questionIds }, fieldId: Number(data.fieldId), status: 'PUBLISHED', archivedAt: null },
-      select: { id: true },
+  if (data.makeupGroupId) {
+    const mGroup = await prisma.questionGroup.findUnique({
+      where: { id: data.makeupGroupId },
+      select: { id: true, fieldId: true, archivedAt: true },
     });
-  } else if (data.questionGroupId) {
-    questions = await prisma.question.findMany({
-      where: { groupId: data.questionGroupId, fieldId: Number(data.fieldId), status: 'PUBLISHED', archivedAt: null },
-      orderBy: { id: 'asc' },
-      select: { id: true },
-    });
+    if (!mGroup || mGroup.archivedAt) {
+      throw new AppError(404, 'GROUP_NOT_FOUND', 'Makeup question group not found.');
+    }
+    if (mGroup.fieldId !== Number(data.fieldId)) {
+      throw new AppError(400, 'GROUP_FIELD_MISMATCH', 'Makeup question group does not belong to the exam field.');
+    }
   }
 
-  if (questions.length === 0) {
+  const assemblyMode = data.assemblyMode || 'DYNAMIC_POOL';
+  const expectedCandidates = Math.max(1, Number(data.expectedCandidates || 10));
+  const explicitMcq = data.mcqCount !== undefined && data.mcqCount !== null ? Number(data.mcqCount) : null;
+  const explicitShort =
+    data.shortAnswerCount !== undefined && data.shortAnswerCount !== null ? Number(data.shortAnswerCount) : null;
+  const splitSum = (explicitMcq || 0) + (explicitShort || 0);
+
+  const pool = await fetchPoolQuestions({
+    fieldId: data.fieldId,
+    questionGroupId: data.questionGroupId || null,
+    questionIds: data.questionIds && data.questionIds.length > 0 ? data.questionIds : null,
+  });
+
+  const questionsPerCandidate =
+    splitSum > 0
+      ? splitSum
+      : Math.max(
+          1,
+          Number(data.questionsPerCandidate) ||
+            (assemblyMode === 'FIXED' ? Math.max(1, pool.length) : 10),
+        );
+
+  const minutesPerMcq = Number(data.minutesPerMcq || 1.5);
+  const minutesPerShortAnswer = Number(data.minutesPerShortAnswer || 5);
+  const recommendedDuration = computeRecommendedDuration({
+    mcqCount: explicitMcq !== null ? explicitMcq : questionsPerCandidate,
+    shortAnswerCount: explicitShort !== null ? explicitShort : 0,
+    minutesPerMcq,
+    minutesPerShortAnswer,
+  });
+  const durationMinutes = data.durationMinutes ? Number(data.durationMinutes) : recommendedDuration;
+
+  // Enforce strict Official Exam pool capacity rule when publishing
+  if (data.isPublished) {
+    await assertOfficialPoolCapacity({
+      fieldId: data.fieldId,
+      questionGroupId: data.questionGroupId || null,
+      questionIds: data.questionIds && data.questionIds.length > 0 ? data.questionIds : null,
+      questionsPerCandidate,
+      expectedCandidates,
+      mcqCount: explicitMcq,
+      shortAnswerCount: explicitShort,
+    });
+  } else if ((assemblyMode === 'FIXED' || (data.questionIds && data.questionIds.length > 0)) && pool.length === 0) {
     throw new AppError(400, 'NO_VALID_QUESTIONS', 'No published questions matched the selected IDs or question group.');
   }
+
+  const closesAt = data.closesAt ? new Date(data.closesAt) : null;
+  const resultsReleaseAt = data.resultsReleaseAt ? new Date(data.resultsReleaseAt) : closesAt;
 
   const exam = await prisma.exam.create({
     data: {
@@ -261,19 +564,34 @@ async function createOfficialExam(data, actor, req) {
       descriptionFa: data.descriptionFa || null,
       descriptionEn: data.descriptionEn || null,
       mode: 'OFFICIAL',
-      fieldId: data.fieldId,
+      assemblyMode,
+      fieldId: Number(data.fieldId),
       questionGroupId: data.questionGroupId || null,
+      makeupGroupId: data.makeupGroupId || null,
       createdById: actorId,
-      durationMinutes: data.durationMinutes,
-      negativeRatio: data.negativeRatio,
-      isPublished: data.isPublished,
+      questionsPerCandidate,
+      expectedCandidates,
+      mcqCount: explicitMcq,
+      shortAnswerCount: explicitShort,
+      minutesPerMcq,
+      minutesPerShortAnswer,
+      durationMinutes,
+      negativeRatio: data.negativeRatio ?? 3,
+      shuffleQuestions: data.shuffleQuestions !== false,
+      shuffleOptions: data.shuffleOptions !== false,
+      maxAttempts: data.maxAttempts || 1,
+      isPublished: Boolean(data.isPublished),
       examDate: data.examDate ? new Date(data.examDate) : null,
       examDateLabelFa: data.examDateLabelFa || null,
       examDateLabelEn: data.examDateLabelEn || null,
+      opensAt: data.opensAt ? new Date(data.opensAt) : null,
+      closesAt,
+      resultsReleaseAt,
+      showAnswersAfterClose: data.showAnswersAfterClose !== false,
       preRegistrationOpen: Boolean(data.preRegistrationOpen),
       registrationDeadline: data.registrationDeadline ? new Date(data.registrationDeadline) : null,
       questions: {
-        create: questions.map((q, idx) => ({
+        create: pool.map((q, idx) => ({
           questionId: q.id,
           orderIndex: idx + 1,
           weight: 1,
@@ -283,6 +601,7 @@ async function createOfficialExam(data, actor, req) {
     include: {
       field: { select: { id: true, code: true, nameFa: true, nameEn: true } },
       questionGroup: { select: { id: true, titleFa: true, titleEn: true, year: true } },
+      makeupGroup: { select: { id: true, titleFa: true, titleEn: true, year: true } },
       _count: { select: { questions: true } },
     },
   });
@@ -293,9 +612,128 @@ async function createOfficialExam(data, actor, req) {
     targetType: 'Exam',
     targetId: exam.id,
     req,
+    metadata: {
+      assemblyMode,
+      questionsPerCandidate,
+      expectedCandidates,
+      requiredPoolSize: computeRequiredPoolSize(questionsPerCandidate, expectedCandidates),
+      durationMinutes,
+      isPublished: exam.isPublished,
+    },
   });
 
   return exam;
+}
+
+async function updateOfficialExam(examId, data, actor, req) {
+  const existing = await prisma.exam.findUnique({ where: { id: examId } });
+  if (!existing || existing.mode !== 'OFFICIAL') {
+    throw new AppError(404, 'EXAM_NOT_FOUND', 'Official exam not found.');
+  }
+  if (actor && !actor.isAdmin && actor.fieldId && existing.fieldId !== Number(actor.fieldId)) {
+    throw new AppError(403, 'FIELD_SCOPE_DENIED', 'You cannot modify exams from another field.');
+  }
+
+  const nextFieldId = data.fieldId !== undefined ? Number(data.fieldId) : existing.fieldId;
+  const nextGroupId = data.questionGroupId !== undefined ? data.questionGroupId : existing.questionGroupId;
+  const nextMakeupGroupId = data.makeupGroupId !== undefined ? data.makeupGroupId : existing.makeupGroupId;
+  const nextAssemblyMode = data.assemblyMode || existing.assemblyMode;
+  const nextExpected = data.expectedCandidates !== undefined ? Number(data.expectedCandidates) : existing.expectedCandidates;
+  const nextMcq = data.mcqCount !== undefined ? data.mcqCount : existing.mcqCount;
+  const nextShort = data.shortAnswerCount !== undefined ? data.shortAnswerCount : existing.shortAnswerCount;
+  const splitSum = (Number(nextMcq) || 0) + (Number(nextShort) || 0);
+  const nextPerCandidate =
+    splitSum > 0
+      ? splitSum
+      : data.questionsPerCandidate !== undefined
+        ? Number(data.questionsPerCandidate)
+        : existing.questionsPerCandidate;
+  const nextMinMcq = data.minutesPerMcq !== undefined ? Number(data.minutesPerMcq) : existing.minutesPerMcq;
+  const nextMinShort =
+    data.minutesPerShortAnswer !== undefined ? Number(data.minutesPerShortAnswer) : existing.minutesPerShortAnswer;
+  const nextDuration =
+    data.durationMinutes !== undefined
+      ? Number(data.durationMinutes)
+      : computeRecommendedDuration({
+          mcqCount: nextMcq !== null && nextMcq !== undefined ? nextMcq : nextPerCandidate,
+          shortAnswerCount: nextShort !== null && nextShort !== undefined ? nextShort : 0,
+          minutesPerMcq: nextMinMcq,
+          minutesPerShortAnswer: nextMinShort,
+        });
+  const nextPublished = data.isPublished !== undefined ? Boolean(data.isPublished) : existing.isPublished;
+
+  if (nextPublished) {
+    await assertOfficialPoolCapacity({
+      fieldId: nextFieldId,
+      questionGroupId: nextGroupId || null,
+      questionsPerCandidate: nextPerCandidate,
+      expectedCandidates: nextExpected,
+      mcqCount: nextMcq,
+      shortAnswerCount: nextShort,
+    });
+  }
+
+  const updated = await prisma.exam.update({
+    where: { id: examId },
+    data: {
+      ...(data.titleFa !== undefined ? { titleFa: data.titleFa } : {}),
+      ...(data.titleEn !== undefined ? { titleEn: data.titleEn } : {}),
+      ...(data.descriptionFa !== undefined ? { descriptionFa: data.descriptionFa } : {}),
+      ...(data.descriptionEn !== undefined ? { descriptionEn: data.descriptionEn } : {}),
+      fieldId: nextFieldId,
+      questionGroupId: nextGroupId || null,
+      makeupGroupId: nextMakeupGroupId || null,
+      assemblyMode: nextAssemblyMode,
+      questionsPerCandidate: nextPerCandidate,
+      expectedCandidates: nextExpected,
+      mcqCount: nextMcq,
+      shortAnswerCount: nextShort,
+      minutesPerMcq: nextMinMcq,
+      minutesPerShortAnswer: nextMinShort,
+      durationMinutes: nextDuration,
+      ...(data.negativeRatio !== undefined ? { negativeRatio: data.negativeRatio } : {}),
+      ...(data.shuffleQuestions !== undefined ? { shuffleQuestions: data.shuffleQuestions } : {}),
+      ...(data.shuffleOptions !== undefined ? { shuffleOptions: data.shuffleOptions } : {}),
+      ...(data.maxAttempts !== undefined ? { maxAttempts: data.maxAttempts || 1 } : {}),
+      isPublished: nextPublished,
+      ...(data.examDate !== undefined ? { examDate: data.examDate ? new Date(data.examDate) : null } : {}),
+      ...(data.examDateLabelFa !== undefined ? { examDateLabelFa: data.examDateLabelFa } : {}),
+      ...(data.examDateLabelEn !== undefined ? { examDateLabelEn: data.examDateLabelEn } : {}),
+      ...(data.opensAt !== undefined ? { opensAt: data.opensAt ? new Date(data.opensAt) : null } : {}),
+      ...(data.closesAt !== undefined ? { closesAt: data.closesAt ? new Date(data.closesAt) : null } : {}),
+      ...(data.resultsReleaseAt !== undefined
+        ? { resultsReleaseAt: data.resultsReleaseAt ? new Date(data.resultsReleaseAt) : null }
+        : {}),
+      ...(data.showAnswersAfterClose !== undefined ? { showAnswersAfterClose: data.showAnswersAfterClose } : {}),
+      ...(data.preRegistrationOpen !== undefined ? { preRegistrationOpen: data.preRegistrationOpen } : {}),
+      ...(data.registrationDeadline !== undefined
+        ? { registrationDeadline: data.registrationDeadline ? new Date(data.registrationDeadline) : null }
+        : {}),
+    },
+    include: {
+      field: { select: { id: true, code: true, nameFa: true, nameEn: true } },
+      questionGroup: { select: { id: true, titleFa: true, titleEn: true, year: true } },
+      makeupGroup: { select: { id: true, titleFa: true, titleEn: true, year: true } },
+      _count: { select: { questions: true } },
+    },
+  });
+
+  await logAudit({
+    actorId: actor?.id || null,
+    action: 'OFFICIAL_EXAM_UPDATED',
+    targetType: 'Exam',
+    targetId: examId,
+    req,
+    metadata: {
+      assemblyMode: nextAssemblyMode,
+      questionsPerCandidate: nextPerCandidate,
+      expectedCandidates: nextExpected,
+      durationMinutes: nextDuration,
+      isPublished: nextPublished,
+    },
+  });
+
+  return updated;
 }
 
 async function togglePublishExam(examId, isPublished, actor, req) {
@@ -308,6 +746,17 @@ async function togglePublishExam(examId, isPublished, actor, req) {
   }
   if (user && !user.isAdmin && user.fieldId && existing.fieldId !== Number(user.fieldId)) {
     throw new AppError(403, 'FIELD_SCOPE_DENIED', 'You cannot modify exams from another field.');
+  }
+
+  if (isPublished && existing.mode === 'OFFICIAL') {
+    await assertOfficialPoolCapacity({
+      fieldId: existing.fieldId,
+      questionGroupId: existing.questionGroupId,
+      questionsPerCandidate: existing.questionsPerCandidate,
+      expectedCandidates: existing.expectedCandidates,
+      mcqCount: existing.mcqCount,
+      shortAnswerCount: existing.shortAnswerCount,
+    });
   }
 
   const updated = await prisma.exam.update({
@@ -324,13 +773,68 @@ async function togglePublishExam(examId, isPublished, actor, req) {
   return updated;
 }
 
+async function collectExamExposureAndUserSeen(examId, userId) {
+  const priorAttempts = await prisma.examAttempt.findMany({
+    where: { examId },
+    select: {
+      userId: true,
+      questionOrder: true,
+      answers: { select: { questionId: true } },
+    },
+  });
+
+  const exposureCounts = new Map();
+  const seenByUser = new Set();
+  const usedByOthers = new Set();
+
+  for (const a of priorAttempts) {
+    const qIds =
+      Array.isArray(a.questionOrder) && a.questionOrder.length > 0
+        ? a.questionOrder.map(Number)
+        : a.answers.map((ans) => ans.questionId);
+    for (const qId of qIds) {
+      if (!Number.isInteger(qId) || qId <= 0) continue;
+      exposureCounts.set(qId, (exposureCounts.get(qId) || 0) + 1);
+      if (a.userId === userId) {
+        seenByUser.add(qId);
+      } else {
+        usedByOthers.add(qId);
+      }
+    }
+  }
+
+  return { exposureCounts, seenByUser, usedByOthers };
+}
+
 async function startOfficialExam(examId, userOrId) {
   const userId = typeof userOrId === 'object' ? userOrId.id : userOrId;
   const user = typeof userOrId === 'object' ? userOrId : null;
 
+  await expireOverdueAttempts();
+
   const exam = await prisma.exam.findUnique({
     where: { id: examId },
-    include: { _count: { select: { questions: true } } },
+    include: {
+      questions: {
+        orderBy: { orderIndex: 'asc' },
+        include: {
+          question: {
+            select: {
+              id: true,
+              fieldId: true,
+              subjectId: true,
+              topicId: true,
+              groupId: true,
+              type: true,
+              difficulty: true,
+              year: true,
+              archivedAt: true,
+              status: true,
+            },
+          },
+        },
+      },
+    },
   });
 
   if (!exam || exam.mode !== 'OFFICIAL' || !exam.isPublished) {
@@ -339,34 +843,160 @@ async function startOfficialExam(examId, userOrId) {
   if (user && !user.isAdmin && user.fieldId && exam.fieldId !== Number(user.fieldId)) {
     throw new AppError(403, 'FIELD_SCOPE_DENIED', 'This exam belongs to a different academic field.');
   }
-  if (exam._count.questions === 0) {
-    throw new AppError(400, 'EXAM_EMPTY', 'This exam does not have any questions yet.');
-  }
 
-  // Resume existing active attempt if not expired
+  const now = new Date();
+
+  // Resume active in-progress attempt immediately
   const activeAttempt = await prisma.examAttempt.findFirst({
     where: {
       examId,
       userId,
       status: 'IN_PROGRESS',
-      deadlineAt: { gt: new Date() },
+      deadlineAt: { gt: now },
     },
     orderBy: { startedAt: 'desc' },
   });
-
   if (activeAttempt) {
     return activeAttempt;
   }
 
-  const deadlineAt = new Date(Date.now() + exam.durationMinutes * 60 * 1000);
-  return prisma.examAttempt.create({
-    data: {
+  // Check for an approved unexpired makeup authorization
+  const activeMakeup = await prisma.makeupAuthorization.findFirst({
+    where: {
       examId,
       userId,
-      status: 'IN_PROGRESS',
-      deadlineAt,
-      totalQuestions: exam._count.questions,
+      status: 'GRANTED',
+      expiresAt: { gt: now },
     },
+    orderBy: { createdAt: 'desc' },
+  });
+
+  if (!activeMakeup) {
+    if (exam.opensAt && now < new Date(exam.opensAt)) {
+      throw new AppError(403, 'EXAM_NOT_STARTED', 'This official exam has not opened yet.', {
+        opensAt: exam.opensAt,
+      });
+    }
+    if (exam.closesAt && now > new Date(exam.closesAt)) {
+      throw new AppError(403, 'EXAM_WINDOW_CLOSED', 'The time window for this official exam has closed.', {
+        closesAt: exam.closesAt,
+      });
+    }
+  }
+
+  const completedNonMakeup = await prisma.examAttempt.count({
+    where: {
+      examId,
+      userId,
+      isMakeup: false,
+      status: { not: 'IN_PROGRESS' },
+    },
+  });
+  const maxAttempts = exam.maxAttempts || 1;
+  if (completedNonMakeup >= maxAttempts && !activeMakeup) {
+    throw new AppError(
+      403,
+      'EXAM_ALREADY_COMPLETED',
+      'You have already completed this official exam. Retaking the same exam is not permitted; only a documented technical issue qualifies for an equivalent makeup form.',
+    );
+  }
+
+  const { exposureCounts, seenByUser, usedByOthers } = await collectExamExposureAndUserSeen(examId, userId);
+
+  let pool = [];
+  if (activeMakeup) {
+    const preferredGroupId = activeMakeup.makeupGroupId || exam.makeupGroupId;
+    if (preferredGroupId) {
+      pool = await fetchPoolQuestions({ fieldId: exam.fieldId, questionGroupId: preferredGroupId });
+    } else if (exam.questionGroupId) {
+      pool = await fetchPoolQuestions({ fieldId: exam.fieldId, questionGroupId: exam.questionGroupId });
+    }
+    // If preferred group doesn't have enough unseen questions, expand to full field published pool
+    const unseenInPreferred = pool.filter((q) => !seenByUser.has(q.id));
+    const neededCount = exam.questionsPerCandidate || exam.questions.length || 1;
+    if (unseenInPreferred.length < neededCount) {
+      const fieldPool = await fetchPoolQuestions({ fieldId: exam.fieldId });
+      const seenIds = new Set(pool.map((q) => q.id));
+      for (const q of fieldPool) {
+        if (!seenIds.has(q.id)) pool.push(q);
+      }
+    }
+  } else if (exam.assemblyMode === 'DYNAMIC_POOL') {
+    pool = await fetchPoolQuestions({
+      fieldId: exam.fieldId,
+      questionGroupId: exam.questionGroupId,
+    });
+  } else {
+    pool = exam.questions
+      .map((eq) => eq.question)
+      .filter((q) => q && !q.archivedAt);
+  }
+
+  if (pool.length === 0) {
+    throw new AppError(400, 'EXAM_EMPTY', 'This exam does not have any published questions yet.');
+  }
+
+  const targetCount = activeMakeup
+    ? Math.max(1, exam.questionsPerCandidate || exam.questions.length || 1)
+    : exam.assemblyMode === 'FIXED'
+      ? Math.min(pool.length, exam.questionsPerCandidate || pool.length)
+      : Math.min(Math.max(1, exam.questionsPerCandidate || 1), pool.length);
+
+  // For makeup attempts, STRICTLY exclude every question the candidate has already seen
+  // For regular DYNAMIC_POOL attempts, prioritize questions unused by other candidates (0 overlap when pool >= perCand * expected)
+  const excludedIds = activeMakeup ? seenByUser : exam.assemblyMode === 'DYNAMIC_POOL' ? usedByOthers : seenByUser;
+
+  const selection = selectBalancedQuestions({
+    pool,
+    totalCount: targetCount,
+    mcqCount: exam.mcqCount,
+    shortAnswerCount: exam.shortAnswerCount,
+    exposureCounts,
+    excludedIds,
+    strictExclude: Boolean(activeMakeup),
+    shuffleFinal: exam.shuffleQuestions !== false,
+  });
+
+  if (!selection.ok) {
+    throw new AppError(
+      409,
+      'INSUFFICIENT_UNSEEN_QUESTIONS',
+      'Not enough unseen replacement questions exist to issue an equivalent makeup form without repeating exposed questions.',
+      {
+        available: selection.available,
+        required: selection.required,
+      },
+    );
+  }
+
+  const picked = selection.picked;
+  const questionOrder = picked.map((q) => q.id);
+  const optionOrderMap = buildOptionOrderMap(picked, exam.shuffleOptions !== false);
+  const deadlineAt = new Date(Date.now() + exam.durationMinutes * 60 * 1000);
+
+  return prisma.$transaction(async (tx) => {
+    const createdAttempt = await tx.examAttempt.create({
+      data: {
+        examId,
+        userId,
+        status: 'IN_PROGRESS',
+        deadlineAt,
+        totalQuestions: picked.length,
+        questionOrder,
+        optionOrderMap,
+        isMakeup: Boolean(activeMakeup),
+        makeupAuthId: activeMakeup ? activeMakeup.id : null,
+      },
+    });
+
+    if (activeMakeup) {
+      await tx.makeupAuthorization.update({
+        where: { id: activeMakeup.id },
+        data: { status: 'USED', usedAt: new Date() },
+      });
+    }
+
+    return createdAttempt;
   });
 }
 
@@ -398,29 +1028,82 @@ async function startCustomExam(params, userOrId) {
 
   const candidates = await prisma.question.findMany({
     where,
-    select: { id: true },
+    select: { id: true, subjectId: true, type: true },
   });
 
   if (candidates.length === 0) {
     throw new AppError(400, 'NO_MATCHING_QUESTIONS', 'No published questions matched your selected filters.');
   }
 
-  const picked = shuffleArray(candidates).slice(0, Math.min(params.questionCount, candidates.length));
-  const durationMinutes = params.durationMinutes || Math.max(5, Math.ceil(picked.length * 1.5));
+  // Prioritize unseen questions for this user (reduce item exposure in practice exams too!)
+  const userAttempts = await prisma.examAttempt.findMany({
+    where: { userId },
+    select: {
+      questionOrder: true,
+      answers: { select: { questionId: true } },
+    },
+    take: 50,
+    orderBy: { startedAt: 'desc' },
+  });
+  const seenByUser = new Set();
+  const exposureCounts = new Map();
+  for (const a of userAttempts) {
+    const qIds =
+      Array.isArray(a.questionOrder) && a.questionOrder.length > 0
+        ? a.questionOrder.map(Number)
+        : a.answers.map((ans) => ans.questionId);
+    for (const qId of qIds) {
+      seenByUser.add(qId);
+      exposureCounts.set(qId, (exposureCounts.get(qId) || 0) + 1);
+    }
+  }
+
+  const targetCount = Math.min(params.questionCount, candidates.length);
+  const selection = selectBalancedQuestions({
+    pool: candidates,
+    totalCount: targetCount,
+    exposureCounts,
+    excludedIds: seenByUser,
+    strictExclude: false,
+    shuffleFinal: true,
+  });
+
+  const picked = selection.picked;
+  const pickedMcq = picked.filter((q) => q.type === 'MCQ').length;
+  const pickedShort = picked.filter((q) => q.type === 'SHORT_ANSWER').length;
+  const durationMinutes =
+    params.durationMinutes ||
+    computeRecommendedDuration({
+      mcqCount: pickedMcq,
+      shortAnswerCount: pickedShort,
+      minutesPerMcq: 1.5,
+      minutesPerShortAnswer: 5,
+    });
   const deadlineAt = new Date(Date.now() + durationMinutes * 60 * 1000);
+  const questionOrder = picked.map((q) => q.id);
+  const optionOrderMap = buildOptionOrderMap(picked, true);
 
   const field = await prisma.field.findUnique({ where: { id: params.fieldId } });
 
-  const attempt = await prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx) => {
     const customExam = await tx.exam.create({
       data: {
-        titleFa: `آزمون شخصی — ${field?.nameFa || 'کنکور ارشد'} (${picked.length} سوال)`,
-        titleEn: `Custom Practice — ${field?.nameEn || 'M.Sc. Exam'} (${picked.length} Questions)`,
+        titleFa: `آزمون تمرینی — ${field?.nameFa || 'کنکور ارشد'} (${picked.length} سوال)`,
+        titleEn: `Practice Exam — ${field?.nameEn || 'M.Sc. Exam'} (${picked.length} Questions)`,
         mode: 'CUSTOM',
+        assemblyMode: 'DYNAMIC_POOL',
         fieldId: params.fieldId,
         createdById: userId,
+        questionsPerCandidate: picked.length,
+        expectedCandidates: 1,
+        mcqCount: pickedMcq,
+        shortAnswerCount: pickedShort,
         durationMinutes,
         negativeRatio: params.negativeRatio,
+        shuffleQuestions: true,
+        shuffleOptions: true,
+        maxAttempts: null,
+        showAnswersAfterClose: true,
         isPublished: true,
         config: {
           subjectIds: params.subjectIds,
@@ -446,11 +1129,36 @@ async function startCustomExam(params, userOrId) {
         status: 'IN_PROGRESS',
         deadlineAt,
         totalQuestions: picked.length,
+        questionOrder,
+        optionOrderMap,
+        isMakeup: false,
       },
     });
   });
+}
 
-  return attempt;
+async function loadOrderedAttemptQuestions(attempt) {
+  const orderedIds = getAttemptQuestionIds(attempt);
+  if (orderedIds) {
+    const qRows = await prisma.question.findMany({
+      where: { id: { in: orderedIds } },
+      include: {
+        subject: { select: { id: true, nameFa: true, nameEn: true, coefficient: true } },
+        topic: { select: { id: true, nameFa: true, nameEn: true } },
+      },
+    });
+    const byId = new Map(qRows.map((q) => [q.id, q]));
+    return orderedIds
+      .map((id) => byId.get(id))
+      .filter(Boolean)
+      .map((q, idx) => ({
+        orderIndex: idx + 1,
+        weight: 1,
+        question: q,
+      }));
+  }
+
+  return attempt.exam.questions;
 }
 
 async function finalizeAttemptEvaluation(attemptId, finalStatusOnAuto = null) {
@@ -481,16 +1189,17 @@ async function finalizeAttemptEvaluation(attemptId, finalStatusOnAuto = null) {
     throw new AppError(404, 'ATTEMPT_NOT_FOUND', 'Exam attempt not found.');
   }
 
+  const orderedExamQuestions = await loadOrderedAttemptQuestions(attempt);
   const answersMap = new Map(attempt.answers.map((a) => [a.questionId, a]));
   const result = evaluateAttempt({
-    examQuestions: attempt.exam.questions,
+    examQuestions: orderedExamQuestions,
     answersByQuestionId: answersMap,
     negativeRatio: attempt.exam.negativeRatio,
   });
 
   const nextStatus = finalStatusOnAuto || (result.pendingManualCount > 0 ? 'PENDING_GRADING' : 'GRADED');
 
-  const updated = await prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx) => {
     for (const item of result.answerUpdates) {
       await tx.attemptAnswer.update({
         where: { id: item.id },
@@ -520,8 +1229,6 @@ async function finalizeAttemptEvaluation(attemptId, finalStatusOnAuto = null) {
       },
     });
   });
-
-  return updated;
 }
 
 async function getAttemptState(attemptId, user) {
@@ -584,6 +1291,7 @@ async function getAttemptState(attemptId, user) {
     });
   }
 
+  const orderedExamQuestions = await loadOrderedAttemptQuestions(attempt);
   const answersMap = new Map(attempt.answers.map((a) => [a.questionId, a]));
   const remainingSeconds = Math.max(0, Math.floor((attempt.deadlineAt.getTime() - Date.now()) / 1000));
 
@@ -593,17 +1301,29 @@ async function getAttemptState(attemptId, user) {
     titleFa: attempt.exam.titleFa,
     titleEn: attempt.exam.titleEn,
     mode: attempt.exam.mode,
+    isMakeup: Boolean(attempt.isMakeup),
+    optionsShuffled: Boolean(attempt.optionOrderMap),
     field: attempt.exam.field,
     durationMinutes: attempt.exam.durationMinutes,
     negativeRatio: attempt.exam.negativeRatio,
+    closesAt: attempt.exam.closesAt,
+    resultsReleaseAt: getEffectiveReleaseAt(attempt.exam),
     status: attempt.status,
     startedAt: attempt.startedAt,
     deadlineAt: attempt.deadlineAt,
     remainingSeconds,
     tabSwitchCount: attempt.tabSwitchCount,
-    questions: attempt.exam.questions.map((eq) => {
+    // NEVER send correctOption, sampleAnswer, or explanation during an active exam attempt!
+    questions: orderedExamQuestions.map((eq) => {
       const q = eq.question;
       const ans = answersMap.get(q.id);
+      const projectedOptions =
+        q.type === 'MCQ' ? projectShuffledQuestionOptions(q, attempt.optionOrderMap) : {};
+      const displaySelected =
+        q.type === 'MCQ' && ans?.selectedOption
+          ? mapCanonicalToDisplay(attempt.optionOrderMap, q.id, ans.selectedOption)
+          : ans?.selectedOption || null;
+
       return {
         id: q.id,
         orderIndex: eq.orderIndex,
@@ -615,20 +1335,37 @@ async function getAttemptState(attemptId, user) {
         topic: q.topic,
         textFa: q.textFa,
         textEn: q.textEn,
-        optionA: q.optionA,
-        optionB: q.optionB,
-        optionC: q.optionC,
-        optionD: q.optionD,
-        optionAEn: q.optionAEn,
-        optionBEn: q.optionBEn,
-        optionCEn: q.optionCEn,
-        optionDEn: q.optionDEn,
-        selectedOption: ans?.selectedOption || null,
+        optionA: q.type === 'MCQ' ? projectedOptions.optionA : null,
+        optionB: q.type === 'MCQ' ? projectedOptions.optionB : null,
+        optionC: q.type === 'MCQ' ? projectedOptions.optionC : null,
+        optionD: q.type === 'MCQ' ? projectedOptions.optionD : null,
+        optionAEn: q.type === 'MCQ' ? projectedOptions.optionAEn : null,
+        optionBEn: q.type === 'MCQ' ? projectedOptions.optionBEn : null,
+        optionCEn: q.type === 'MCQ' ? projectedOptions.optionCEn : null,
+        optionDEn: q.type === 'MCQ' ? projectedOptions.optionDEn : null,
+        selectedOption: displaySelected,
         textAnswer: ans?.textAnswer || '',
         isFlagged: Boolean(ans?.isFlagged),
       };
     }),
   };
+}
+
+async function isQuestionAllowedInAttempt(attempt, questionId) {
+  const orderedIds = getAttemptQuestionIds(attempt);
+  if (orderedIds) {
+    return orderedIds.includes(Number(questionId));
+  }
+  const belongs = await prisma.examQuestion.findUnique({
+    where: {
+      examId_questionId: {
+        examId: attempt.examId,
+        questionId: Number(questionId),
+      },
+    },
+    select: { questionId: true },
+  });
+  return Boolean(belongs);
 }
 
 async function saveAttemptAnswer(attemptId, userId, payload) {
@@ -644,17 +1381,17 @@ async function saveAttemptAnswer(attemptId, userId, payload) {
     throw new AppError(400, 'ATTEMPT_EXPIRED', 'Exam deadline has elapsed; attempt auto-submitted.');
   }
 
-  const belongs = await prisma.examQuestion.findUnique({
-    where: {
-      examId_questionId: {
-        examId: attempt.examId,
-        questionId: payload.questionId,
-      },
-    },
-  });
-  if (!belongs) {
+  const allowed = await isQuestionAllowedInAttempt(attempt, payload.questionId);
+  if (!allowed) {
     throw new AppError(400, 'QUESTION_NOT_IN_EXAM', 'Question does not belong to this exam.');
   }
+
+  const canonicalOption =
+    payload.selectedOption !== undefined
+      ? payload.selectedOption
+        ? mapDisplayToCanonical(attempt.optionOrderMap, payload.questionId, payload.selectedOption)
+        : null
+      : undefined;
 
   return prisma.attemptAnswer.upsert({
     where: {
@@ -666,13 +1403,13 @@ async function saveAttemptAnswer(attemptId, userId, payload) {
     create: {
       attemptId,
       questionId: payload.questionId,
-      selectedOption: payload.selectedOption ?? null,
+      selectedOption: canonicalOption ?? null,
       textAnswer: payload.textAnswer ?? null,
       isFlagged: Boolean(payload.isFlagged),
       answeredAt: new Date(),
     },
     update: {
-      ...(payload.selectedOption !== undefined ? { selectedOption: payload.selectedOption } : {}),
+      ...(canonicalOption !== undefined ? { selectedOption: canonicalOption } : {}),
       ...(payload.textAnswer !== undefined ? { textAnswer: payload.textAnswer } : {}),
       ...(payload.isFlagged !== undefined ? { isFlagged: payload.isFlagged } : {}),
       answeredAt: new Date(),
@@ -704,7 +1441,6 @@ function dedupeLatestAnswers(answers = []) {
     const qId = Number(item.questionId);
     if (!Number.isInteger(qId) || qId <= 0) continue;
     const parsedTs = item.updatedAt ? Date.parse(item.updatedAt) : nowMs;
-    // Clamp future client clocks to server "now" so a tampered clock cannot permanently lock out updates
     const safeMs = Number.isFinite(parsedTs) ? Math.min(parsedTs, nowMs) : nowMs;
     const prev = byQuestion.get(qId);
     if (!prev || safeMs >= prev.updatedAtMs) {
@@ -724,6 +1460,7 @@ function dedupeLatestAnswers(answers = []) {
 /**
  * Batched answer + anti-cheat blur sync using a single PostgreSQL
  * INSERT ... ON CONFLICT DO UPDATE with Last-Write-Wins on answeredAt.
+ * Translates shuffled display option slots back to canonical DB keys before persisting.
  */
 async function syncAttemptBatch(attemptId, userId, payload = {}) {
   const attempt = await prisma.examAttempt.findUnique({ where: { id: attemptId } });
@@ -747,15 +1484,29 @@ async function syncAttemptBatch(attemptId, userId, payload = {}) {
   let syncedCount = 0;
 
   if (deduped.length > 0) {
-    const validRows = await prisma.examQuestion.findMany({
-      where: {
-        examId: attempt.examId,
-        questionId: { in: deduped.map((d) => d.questionId) },
-      },
-      select: { questionId: true },
-    });
-    const validSet = new Set(validRows.map((r) => r.questionId));
-    const safeAnswers = deduped.filter((d) => validSet.has(d.questionId));
+    const orderedIds = getAttemptQuestionIds(attempt);
+    let validSet;
+    if (orderedIds) {
+      validSet = new Set(orderedIds);
+    } else {
+      const validRows = await prisma.examQuestion.findMany({
+        where: {
+          examId: attempt.examId,
+          questionId: { in: deduped.map((d) => d.questionId) },
+        },
+        select: { questionId: true },
+      });
+      validSet = new Set(validRows.map((r) => r.questionId));
+    }
+
+    const safeAnswers = deduped
+      .filter((d) => validSet.has(d.questionId))
+      .map((item) => ({
+        ...item,
+        selectedOption: item.selectedOption
+          ? mapDisplayToCanonical(attempt.optionOrderMap, item.questionId, item.selectedOption)
+          : null,
+      }));
 
     if (safeAnswers.length > 0) {
       const valueTuples = safeAnswers.map(
@@ -890,21 +1641,26 @@ async function getReportCard(attemptId, user) {
     throw new AppError(400, 'ATTEMPT_STILL_OPEN', 'Submit the exam first to view its report card.');
   }
 
-  const answersMap = new Map(attempt.answers.map((a) => [a.questionId, a]));
+  const released = isAnswerKeyReleased(attempt.exam, user);
+  const resultsReleaseAt = getEffectiveReleaseAt(attempt.exam);
 
-  return {
+  const baseHeader = {
     id: attempt.id,
     status: attempt.status,
+    isMakeup: Boolean(attempt.isMakeup),
     startedAt: attempt.startedAt,
     submittedAt: attempt.submittedAt,
     gradedAt: attempt.gradedAt,
     candidate: attempt.user,
     gradedBy: attempt.gradedBy,
+    answerKeyLocked: !released,
+    resultsReleaseAt,
     exam: {
       id: attempt.exam.id,
       titleFa: attempt.exam.titleFa,
       titleEn: attempt.exam.titleEn,
       mode: attempt.exam.mode,
+      assemblyMode: attempt.exam.assemblyMode,
       field: attempt.exam.field,
       questionGroup: attempt.exam.questionGroup,
       examDate: attempt.exam.examDate,
@@ -912,7 +1668,34 @@ async function getReportCard(attemptId, user) {
       examDateLabelEn: attempt.exam.examDateLabelEn || attempt.exam.questionGroup?.examDateLabelEn || null,
       durationMinutes: attempt.exam.durationMinutes,
       negativeRatio: attempt.exam.negativeRatio,
+      closesAt: attempt.exam.closesAt,
+      resultsReleaseAt,
     },
+  };
+
+  // Deferred Answer Key Embargo: withhold answer key, explanations, and scores until release window
+  if (!released) {
+    return {
+      ...baseHeader,
+      metrics: {
+        totalQuestions: attempt.totalQuestions,
+        correctCount: null,
+        wrongCount: null,
+        blankCount: null,
+        rawPercentage: null,
+        negativePercentage: null,
+        tabSwitchCount: attempt.tabSwitchCount,
+      },
+      reportSummary: null,
+      items: [],
+    };
+  }
+
+  const orderedExamQuestions = await loadOrderedAttemptQuestions(attempt);
+  const answersMap = new Map(attempt.answers.map((a) => [a.questionId, a]));
+
+  return {
+    ...baseHeader,
     metrics: {
       totalQuestions: attempt.totalQuestions,
       correctCount: attempt.correctCount,
@@ -923,7 +1706,7 @@ async function getReportCard(attemptId, user) {
       tabSwitchCount: attempt.tabSwitchCount,
     },
     reportSummary: attempt.reportSummary,
-    items: attempt.exam.questions.map((eq) => {
+    items: orderedExamQuestions.map((eq) => {
       const q = eq.question;
       const ans = answersMap.get(q.id);
       return {
@@ -961,6 +1744,7 @@ async function getReportCard(attemptId, user) {
 }
 
 async function listMyReportCards(userId) {
+  await expireOverdueAttempts();
   const attempts = await prisma.examAttempt.findMany({
     where: { userId },
     orderBy: { startedAt: 'desc' },
@@ -973,38 +1757,52 @@ async function listMyReportCards(userId) {
     },
   });
 
-  return attempts.map((a) => ({
-    id: a.id,
-    status: a.status,
-    startedAt: a.startedAt,
-    submittedAt: a.submittedAt,
-    deadlineAt: a.deadlineAt,
-    totalQuestions: a.totalQuestions,
-    correctCount: a.correctCount,
-    wrongCount: a.wrongCount,
-    blankCount: a.blankCount,
-    rawPercentage: a.rawPercentage,
-    negativePercentage: a.negativePercentage,
-    tabSwitchCount: a.tabSwitchCount,
-    reportSummary: a.reportSummary,
-    exam: {
-      id: a.exam.id,
-      titleFa: a.exam.titleFa,
-      titleEn: a.exam.titleEn,
-      mode: a.exam.mode,
-      negativeRatio: a.exam.negativeRatio,
-      field: a.exam.field,
-    },
-  }));
+  const viewerStub = { id: userId, isAdmin: false, permissions: [] };
+  return attempts.map((a) => {
+    const released = isAnswerKeyReleased(a.exam, viewerStub);
+    const resultsReleaseAt = getEffectiveReleaseAt(a.exam);
+    return {
+      id: a.id,
+      status: a.status,
+      isMakeup: Boolean(a.isMakeup),
+      resultsLocked: !released && a.status !== 'IN_PROGRESS',
+      resultsReleaseAt,
+      startedAt: a.startedAt,
+      submittedAt: a.submittedAt,
+      deadlineAt: a.deadlineAt,
+      totalQuestions: a.totalQuestions,
+      correctCount: released ? a.correctCount : null,
+      wrongCount: released ? a.wrongCount : null,
+      blankCount: released ? a.blankCount : null,
+      rawPercentage: released ? a.rawPercentage : null,
+      negativePercentage: released ? a.negativePercentage : null,
+      tabSwitchCount: a.tabSwitchCount,
+      reportSummary: released ? a.reportSummary : null,
+      exam: {
+        id: a.exam.id,
+        titleFa: a.exam.titleFa,
+        titleEn: a.exam.titleEn,
+        mode: a.exam.mode,
+        assemblyMode: a.exam.assemblyMode,
+        negativeRatio: a.exam.negativeRatio,
+        field: a.exam.field,
+      },
+    };
+  });
 }
 
 module.exports = {
+  expireOverdueAttempts,
+  getOfficialPoolStats,
+  assertOfficialPoolCapacity,
   listOfficialExams,
   getUpcomingAnnouncements,
   preRegisterForExam,
   cancelExamRegistration,
   createOfficialExam,
+  updateOfficialExam,
   togglePublishExam,
+  collectExamExposureAndUserSeen,
   startOfficialExam,
   startCustomExam,
   finalizeAttemptEvaluation,
@@ -1016,4 +1814,5 @@ module.exports = {
   submitAttempt,
   getReportCard,
   listMyReportCards,
+  fetchPoolQuestions,
 };

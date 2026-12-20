@@ -64,6 +64,18 @@ const deleteSubject = asyncHandler(async (req, res) => {
   res.json({ success: true, ...result });
 });
 
+const getOfficialPoolStats = asyncHandler(async (req, res) => {
+  const stats = await examService.getOfficialPoolStats(
+    {
+      fieldId: req.query.fieldId,
+      groupId: req.query.groupId || null,
+      makeupGroupId: req.query.makeupGroupId || null,
+    },
+    req.user,
+  );
+  res.json({ success: true, ...stats });
+});
+
 const getOfficialExams = asyncHandler(async (req, res) => {
   const exams = await examService.listOfficialExams(req.user);
   res.json({ success: true, exams });
@@ -87,6 +99,16 @@ const unregisterFromExam = asyncHandler(async (req, res) => {
 const createOfficialExam = asyncHandler(async (req, res) => {
   const exam = await examService.createOfficialExam(req.body, req.user, req);
   res.status(201).json({ success: true, exam });
+});
+
+const updateOfficialExam = asyncHandler(async (req, res) => {
+  const exam = await examService.updateOfficialExam(
+    parsePositiveInt(req.params.id, 'id'),
+    req.body,
+    req.user,
+    req,
+  );
+  res.json({ success: true, exam });
 });
 
 const togglePublishExam = asyncHandler(async (req, res) => {
@@ -171,11 +193,13 @@ module.exports = {
   createSubject,
   updateSubject,
   deleteSubject,
+  getOfficialPoolStats,
   getOfficialExams,
   getUpcomingExams,
   registerForExam,
   unregisterFromExam,
   createOfficialExam,
+  updateOfficialExam,
   togglePublishExam,
   startOfficialExam,
   startCustomExam,

@@ -86,15 +86,25 @@ async function gradeAnswer({ attemptId, questionId, graderUser, manualScore, gra
     throw new AppError(403, 'FIELD_SCOPE_DENIED', 'You can only grade submissions within your assigned field.');
   }
 
-  const belongs = await prisma.examQuestion.findUnique({
-    where: {
-      examId_questionId: {
-        examId: attempt.examId,
-        questionId,
+  const orderedIds = Array.isArray(attempt.questionOrder) && attempt.questionOrder.length > 0
+    ? attempt.questionOrder.map(Number)
+    : null;
+
+  let belongs = false;
+  if (orderedIds) {
+    belongs = orderedIds.includes(Number(questionId));
+  } else {
+    const row = await prisma.examQuestion.findUnique({
+      where: {
+        examId_questionId: {
+          examId: attempt.examId,
+          questionId,
+        },
       },
-    },
-    select: { questionId: true },
-  });
+      select: { questionId: true },
+    });
+    belongs = Boolean(row);
+  }
   if (!belongs) {
     throw new AppError(400, 'QUESTION_NOT_IN_EXAM', 'Question does not belong to this exam attempt.');
   }

@@ -4,9 +4,9 @@ import { ShieldAlert } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { Link, useNavigate } from '../../lib/router';
 
-export default function ProtectedRoute({ requiredPermissions = [], children }) {
+export default function ProtectedRoute({ requiredPermissions = [], requiredMenu = null, children }) {
   const { t } = useTranslation();
-  const { isLoading, isLoggedIn, hasAnyPermission } = useAuth();
+  const { isLoading, isLoggedIn, hasAnyPermission, hasMenu } = useAuth();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -27,7 +27,10 @@ export default function ProtectedRoute({ requiredPermissions = [], children }) {
     return null;
   }
 
-  if (requiredPermissions.length > 0 && !hasAnyPermission(...requiredPermissions)) {
+  const missingPerm = requiredPermissions.length > 0 && !hasAnyPermission(...requiredPermissions);
+  const missingMenu = Boolean(requiredMenu && !hasMenu(requiredMenu));
+
+  if (missingPerm || missingMenu) {
     return (
       <div className="min-h-screen flex items-center justify-center p-6">
         <div className="glass-panel max-w-md w-full p-8 text-center space-y-4">

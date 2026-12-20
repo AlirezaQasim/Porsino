@@ -9,6 +9,7 @@ const {
   createSubjectSchema,
   updateSubjectSchema,
   createOfficialExamSchema,
+  updateOfficialExamSchema,
   startCustomExamSchema,
   saveAnswerSchema,
   blurEventSchema,
@@ -59,24 +60,35 @@ router.delete(
 );
 
 router.get(
+  '/pool-stats',
+  requireAnyPermission('exams.create', 'exams.manage'),
+  examController.getOfficialPoolStats,
+);
+router.get(
   '/official',
   requireAnyPermission('exams.take', 'exams.create', 'exams.manage'),
   examController.getOfficialExams,
 );
 router.get(
   '/upcoming',
-  requireAnyPermission('dashboard.view', 'exams.take', 'exams.create', 'exams.manage'),
+  requirePermissions('exams.take'),
   examController.getUpcomingExams,
 );
-router.post('/official/:id/register', requireAnyPermission('exams.take', 'dashboard.view'), examController.registerForExam);
-router.delete('/official/:id/register', requireAnyPermission('exams.take', 'dashboard.view'), examController.unregisterFromExam);
+router.post('/official/:id/register', requirePermissions('exams.take'), examController.registerForExam);
+router.delete('/official/:id/register', requirePermissions('exams.take'), examController.unregisterFromExam);
 router.post(
   '/official',
   requirePermissions('exams.create'),
   validateBody(createOfficialExamSchema),
   examController.createOfficialExam,
 );
-router.patch('/official/:id/publish', requirePermissions('exams.manage'), examController.togglePublishExam);
+router.patch(
+  '/official/:id',
+  requireAnyPermission('exams.create', 'exams.manage'),
+  validateBody(updateOfficialExamSchema),
+  examController.updateOfficialExam,
+);
+router.patch('/official/:id/publish', requireAnyPermission('exams.manage', 'exams.create'), examController.togglePublishExam);
 router.post('/official/:id/start', requirePermissions('exams.take'), examController.startOfficialExam);
 
 router.post(

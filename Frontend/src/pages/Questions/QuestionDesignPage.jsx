@@ -12,11 +12,13 @@ import {
   PenSquare,
   Plus,
   Save,
+  ShieldCheck,
   Trash2,
   Upload,
 } from 'lucide-react';
 import AppShell from '../../components/layout/AppShell';
 import GlassModal from '../../components/common/GlassModal';
+import OfficialExamDesignerTab from '../../components/questions/OfficialExamDesignerTab';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/themecontext';
 import { Link, useLocation, useNavigate } from '../../lib/router';
@@ -56,7 +58,7 @@ export default function QuestionDesignPage() {
   const editIdParam = queryParams.get('edit');
   const initialTab = editIdParam
     ? 'author'
-    : ['import', 'structure'].includes(queryParams.get('tab'))
+    : ['import', 'structure', 'official_exam'].includes(queryParams.get('tab'))
       ? queryParams.get('tab')
       : 'author';
 
@@ -127,6 +129,9 @@ export default function QuestionDesignPage() {
   );
   const canImport = hasPermission('questions.import');
   const canDelete = hasPermission('questions.delete');
+  const canDesignOfficialExam = Boolean(
+    user && (user.isAdmin || hasPermission('exams.create') || hasPermission('exams.manage')),
+  );
 
   const loadTaxonomy = useCallback(
     (selectFieldId = null, selectSubjectId = null) =>
@@ -616,6 +621,16 @@ export default function QuestionDesignPage() {
             <FolderCog className="w-4 h-4" />
             <span>{t('questions.tab_structure')}</span>
           </button>
+          {canDesignOfficialExam && (
+            <button
+              type="button"
+              onClick={() => setTab('official_exam')}
+              className={`glass-button !py-2 !px-3.5 text-xs sm:text-sm ${tab === 'official_exam' ? 'primary' : ''}`}
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>{t('official_designer.tab_label')}</span>
+            </button>
+          )}
         </div>
 
         <Link to="/questions" className="glass-button !py-2 !px-3.5 text-xs whitespace-nowrap">
@@ -1022,6 +1037,15 @@ export default function QuestionDesignPage() {
             <span>{t('create')}</span>
           </button>
         </form>
+      )}
+
+      {/* TAB 4: Official Exam Designer (Pool Rule + Duration + Schedule + Embargo) */}
+      {tab === 'official_exam' && canDesignOfficialExam && (
+        <OfficialExamDesignerTab
+          fields={availableFields}
+          groups={groups}
+          defaultFieldId={user?.fieldId || availableFields[0]?.id || ''}
+        />
       )}
 
       {/* TAB 3: Structure Management (Full CRUD for Fields, Subjects, Question Groups) */}

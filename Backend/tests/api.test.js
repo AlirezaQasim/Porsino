@@ -134,6 +134,12 @@ test('examService enforces field scope and constrains createOfficialExam questio
     assert.equal(capturedQuestionWhere.fieldId, 1);
 
     patchMethod(
+      prisma.examAttempt,
+      'findMany',
+      async () => [],
+      restores,
+    );
+    patchMethod(
       prisma.exam,
       'findUnique',
       async () => ({ id: 9, mode: 'OFFICIAL', isPublished: true, fieldId: 2, _count: { questions: 5 } }),

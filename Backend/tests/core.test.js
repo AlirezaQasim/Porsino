@@ -93,6 +93,10 @@ test('RBAC catalog defines exactly the 5 required core roles', () => {
   assert.ok(ROLE_PERMISSION_PRESETS.ADMIN.includes('rbac.update'));
   assert.equal(ROLE_PERMISSION_PRESETS.STUDENT.includes('rbac.update'), false);
   assert.equal(ROLE_PERMISSION_PRESETS.SUPPORT.includes('questions.update'), false);
+  assert.equal(ROLE_PERMISSION_PRESETS.GRADER.includes('exams.take'), false);
+  assert.equal(ROLE_PERMISSION_PRESETS.GRADER.includes('questions.view'), false);
+  assert.equal(ROLE_PERMISSION_PRESETS.QUESTION_DESIGNER.includes('exams.take'), false);
+  assert.equal(ROLE_PERMISSION_PRESETS.SUPPORT.includes('exams.take'), false);
 });
 
 test('dedupeLatestAnswers keeps latest timestamp per question and clamps future clocks', () => {

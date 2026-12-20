@@ -1,27 +1,36 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/themecontext';
 import { RouterProvider, useLocation } from './lib/router';
 import ProtectedRoute from './components/common/ProtectedRoute';
 
-import LanguageSelection from './pages/Main/sellang';
-import MainPage from './pages/Main/main';
-import LoginPage from './pages/Auth/login';
-import SignupPage from './pages/Auth/signup';
-import ForgetPasswordPage from './pages/Auth/forgetpass';
-import DashboardPage from './pages/Users/dashboard';
-import UserProfilePage from './pages/Users/userprofile';
-import ExamHubPage from './pages/Exam/ExamHubPage';
-import ExamRunnerPage from './pages/Exam/ExamRunnerPage';
-import ReportCardPage from './pages/Exam/ReportCardPage';
-import QuestionBankPage from './pages/Questions/QuestionBankPage';
-import QuestionDesignPage from './pages/Questions/QuestionDesignPage';
-import ArchivePage from './pages/Questions/ArchivePage';
-import GradingWorkspacePage from './pages/Grading/GradingWorkspacePage';
-import SupportTicketsPage from './pages/Support/SupportTicketsPage';
-import UsersManagementPage from './pages/Admin/UsersManagementPage';
-import RbacMatrixPage from './pages/Admin/RbacMatrixPage';
-import AuditLogsPage from './pages/Admin/AuditLogsPage';
+const LanguageSelection = lazy(() => import('./pages/Main/sellang'));
+const MainPage = lazy(() => import('./pages/Main/main'));
+const LoginPage = lazy(() => import('./pages/Auth/login'));
+const SignupPage = lazy(() => import('./pages/Auth/signup'));
+const ForgetPasswordPage = lazy(() => import('./pages/Auth/forgetpass'));
+const DashboardPage = lazy(() => import('./pages/Users/dashboard'));
+const UserProfilePage = lazy(() => import('./pages/Users/userprofile'));
+const ExamHubPage = lazy(() => import('./pages/Exam/ExamHubPage'));
+const ExamRunnerPage = lazy(() => import('./pages/Exam/ExamRunnerPage'));
+const ReportCardPage = lazy(() => import('./pages/Exam/ReportCardPage'));
+const QuestionBankPage = lazy(() => import('./pages/Questions/QuestionBankPage'));
+const QuestionDesignPage = lazy(() => import('./pages/Questions/QuestionDesignPage'));
+const ArchivePage = lazy(() => import('./pages/Questions/ArchivePage'));
+const GradingWorkspacePage = lazy(() => import('./pages/Grading/GradingWorkspacePage'));
+const SupportTicketsPage = lazy(() => import('./pages/Support/SupportTicketsPage'));
+const UsersManagementPage = lazy(() => import('./pages/Admin/UsersManagementPage'));
+const RbacMatrixPage = lazy(() => import('./pages/Admin/RbacMatrixPage'));
+const AuditLogsPage = lazy(() => import('./pages/Admin/AuditLogsPage'));
+
+const RouteFallback = () => (
+  <div className="min-h-screen flex items-center justify-center p-6">
+    <div className="glass-panel px-6 py-4 flex items-center gap-3 text-sm text-[var(--text-muted)]">
+      <span className="w-4 h-4 rounded-full border-2 border-[var(--primary)] border-t-transparent animate-spin" />
+      <span>...</span>
+    </div>
+  </div>
+);
 
 const AppRoutes = () => {
   const { pathname } = useLocation();
@@ -65,61 +74,64 @@ const AppRoutes = () => {
       );
     case '/exams':
       return (
-        <ProtectedRoute requiredPermissions={['exams.take']}>
+        <ProtectedRoute requiredPermissions={['exams.take']} requiredMenu="exams">
           <ExamHubPage />
         </ProtectedRoute>
       );
     case '/report-cards':
       return (
-        <ProtectedRoute requiredPermissions={['exams.results_own']}>
+        <ProtectedRoute requiredPermissions={['exams.results_own']} requiredMenu="report_cards">
           <ReportCardPage />
         </ProtectedRoute>
       );
     case '/questions':
       return (
-        <ProtectedRoute requiredPermissions={['questions.view']}>
+        <ProtectedRoute requiredPermissions={['questions.view']} requiredMenu="questions">
           <QuestionBankPage />
         </ProtectedRoute>
       );
     case '/questions/design':
       return (
-        <ProtectedRoute requiredPermissions={['questions.create', 'questions.update', 'questions.import', 'exams.create', 'exams.manage']}>
+        <ProtectedRoute
+          requiredPermissions={['questions.create', 'questions.update', 'questions.import', 'exams.create', 'exams.manage']}
+          requiredMenu="questions"
+        >
           <QuestionDesignPage />
         </ProtectedRoute>
       );
     case '/questions/archive':
       return (
-        <ProtectedRoute requiredPermissions={['questions.view', 'questions.delete', 'exams.manage']}>
+        <ProtectedRoute requiredPermissions={['questions.view', 'questions.delete', 'exams.manage']} requiredMenu="questions">
           <ArchivePage />
         </ProtectedRoute>
       );
     case '/grading':
       return (
-        <ProtectedRoute requiredPermissions={['grading.view_queue']}>
+        <ProtectedRoute requiredPermissions={['grading.view_queue']} requiredMenu="grading">
           <GradingWorkspacePage />
         </ProtectedRoute>
       );
     case '/support':
       return (
-        <ProtectedRoute requiredPermissions={['tickets.view_own', 'tickets.view_all']}>
+        <ProtectedRoute requiredPermissions={['tickets.view_own', 'tickets.view_all']} requiredMenu="support">
           <SupportTicketsPage />
         </ProtectedRoute>
       );
     case '/admin/users':
       return (
-        <ProtectedRoute requiredPermissions={['users.view']}>
+        <ProtectedRoute requiredPermissions={['users.view']} requiredMenu="admin_users">
           <UsersManagementPage />
         </ProtectedRoute>
       );
     case '/admin/rbac':
       return (
-        <ProtectedRoute requiredPermissions={['rbac.view']}>
+        <ProtectedRoute requiredPermissions={['rbac.view']} requiredMenu="admin_rbac">
           <RbacMatrixPage />
         </ProtectedRoute>
       );
     case '/admin/audit':
       return (
-        <ProtectedRoute requiredPermissions={['audit.view']}>
+        <ProtectedRoute requiredPermissions={['audit.view']} requiredMenu="admin_audit">
           <AuditLogsPage />
         </ProtectedRoute>
       );
@@ -133,7 +145,9 @@ function App() {
     <RouterProvider>
       <AuthProvider>
         <ThemeProvider>
-          <AppRoutes />
+          <Suspense fallback={<RouteFallback />}>
+            <AppRoutes />
+          </Suspense>
         </ThemeProvider>
       </AuthProvider>
     </RouterProvider>
