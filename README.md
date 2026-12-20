@@ -21,7 +21,7 @@
 
 **Official & Custom Exam Arena | مرکز آزمون‌های ارشد**
 
-![Porsino Exam Arena](./docs/screenshots/panel-exams.jpg)
+| ![Porsino Official Exam Arena](./docs/screenshots/panel-exams.jpg) | ![Porsino Custom Exam Arena](./docs/screenshots/panel-exams-custom.png) |
 
 **Question Bank & Filtering | بانک سوالات**
 
