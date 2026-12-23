@@ -11,6 +11,7 @@ export default defineConfig({
     },
   },
   server: {
+    // host: '0.0.0.0', For test on mobile devices, uncomment this line .
     port: 3000,
     open: false,
     proxy: {
