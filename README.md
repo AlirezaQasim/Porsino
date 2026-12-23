@@ -40,7 +40,7 @@
 ### Small Devices View | نمای موبایل
 
 | :---: | :---: | :---: | :---: | :---: |
-| ![Dashboard](./docs/screenshots/Mobile%20View/Dashboard.jpg) | ![Exams](./docs/screenshots/Mobile%20View/Exams.jpg) | ![menu](./docs/screenshots/Mobile%20View/menu%20mobile.jpg) | ![main](./docs/screenshots/Mobile%20View/Mobile%20view.jpg) | ![Report](./docs/screenshots/Mobile%20View/report.jpg) |
+| <img src="./docs/screenshots/Mobile%20View/Dashboard.jpg" alt="Dashboard" width="140"> | <img src="./docs/screenshots/Mobile%20View/Exams.jpg" alt="Exams" width="140"> | <img src="./docs/screenshots/Mobile%20View/menu%20mobile.jpg" alt="Menu" width="140"> | <img src="./docs/screenshots/Mobile%20View/Mobile%20view.jpg" alt="Main" width="140"> | <img src="./docs/screenshots/Mobile%20View/report.jpg" alt="Report" width="140"> |
 
 ---
 
