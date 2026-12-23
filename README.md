@@ -38,6 +38,7 @@
 ---
 
 | Small Devices View (نمای موبایل) |
+
 | :---: | :---: | :---: | :---: | :---: |
 | ![Dashboard](./docs/screenshots/Mobile%20View/Dashboard.jpg) | ![Exams](./docs/screenshots/Mobile%20View/Exams.jpg) | ![menu](./docs/screenshots/Mobile%20View/menu%20mobile.jpg) | ![main](./docs/screenshots/Mobile%20View/Mobile%20view.jpg) | ![Report](./docs/screenshots/Mobile%20View/report.jpg) |
 
